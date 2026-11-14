@@ -1200,7 +1200,7 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Duplicate execution is handled safely.
     - No secret appears in output or logs.
 
-- [ ] **T124** — Create and execute an API acceptance matrix for every current route
+- [x] **T124** — Create and execute an API acceptance matrix for every current route
   - **Depends on:** T109, T111, T115, T118, T121
   - **Covers:** FR01–FR42
   - **Likely files:** `docs/testing/api-acceptance.md`

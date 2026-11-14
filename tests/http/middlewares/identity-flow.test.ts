@@ -1,9 +1,11 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { testPool } from '@tests/setup/postgres';
 import { env } from '@/infrastructure/config/env';
 import { createApplicationServer } from '@/main/server';
+import { makeAccessTokenProvider } from '@/main/dependencies/identity/make-access-token-provider';
 
 const password = 'StrongPassword123!';
 const csrf = { 'X-CSRF-Protection': '1' };
@@ -256,6 +258,7 @@ describe('Identity HTTP API with PostgreSQL', () => {
     expect(logout.text).toBe('');
     expect(String(logout.headers['set-cookie'])).toContain('pizzahub_refresh=;');
     expect(String(logout.headers['set-cookie'])).toContain('Max-Age=0');
+    await request(server).post('/auth/logout').set('Cookie', first).set(csrf).expect(204);
     expectInvalidRefresh(
       (
         await request(server)
@@ -396,5 +399,35 @@ describe('Identity HTTP API with PostgreSQL', () => {
     }
 
     await request(server).post('/auth/logout-all').expect(401);
+  });
+
+  it('should return 404 when an administrator changes a missing users role', async () => {
+    const server = createApplicationServer();
+    const admin = await register(server, 'missing-role-admin@example.com');
+    await testPool.query('UPDATE users SET role = $1 WHERE id = $2', [
+      'ADMIN',
+      admin.body.data.id,
+    ]);
+    const token = (await login(server, 'missing-role-admin@example.com')).body.data
+      .accessToken as string;
+
+    const response = await request(server)
+      .patch(`/users/${randomUUID()}/role`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'STAFF' })
+      .expect(404);
+    expect(response.body.error.code).toBe('USER_NOT_FOUND');
+  });
+
+  it('should return 401 when an access token refers to a missing profile', async () => {
+    const token = await makeAccessTokenProvider().issue({
+      userId: randomUUID(),
+      role: 'STAFF',
+    });
+    const response = await request(createApplicationServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(response.body.error.code).toBe('AUTHENTICATION_REQUIRED');
   });
 });

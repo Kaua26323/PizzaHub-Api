@@ -105,4 +105,21 @@ describe('PATCH /products/:productId', () => {
     expect(await storedNames()).toEqual([]);
     await expectNoTemporaryFiles();
   });
+
+  it('should return 404 and preserve the product for a nonexistent category', async () => {
+    await seedCategory();
+    const product = await seedProduct();
+    const response = await api()
+      .patch(`/products/${product.id}`)
+      .set('Authorization', admin())
+      .field('categoryId', absentId)
+      .expect(404);
+    expectError(response, 'CATEGORY_NOT_FOUND');
+    const result = await database().query(
+      'SELECT category_id FROM products WHERE id = $1',
+      [product.id],
+    );
+    expect(result.rows[0].category_id).not.toBe(absentId);
+    expect(await storedNames()).toEqual([product.imageKey]);
+  });
 });

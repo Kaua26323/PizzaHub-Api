@@ -26,13 +26,18 @@ describe('CSRF', () => {
     },
   );
 
-  it.each([undefined, '0', 'invalid'])(
-    'should reject missing or invalid CSRF headers',
-    async (header) => {
+  it.each([
+    ['/auth/refresh', undefined],
+    ['/auth/refresh', '0'],
+    ['/auth/refresh', 'invalid'],
+    ['/auth/logout', undefined],
+  ] as const)(
+    'should reject missing or invalid CSRF headers for %s',
+    async (path, header) => {
       const server = createApplicationServer();
 
       const httpRequest = request(server)
-        .post('/auth/refresh')
+        .post(path)
         .set('Origin', env.WEB_ORIGIN)
         .set('Cookie', validCookie);
 
