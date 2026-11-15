@@ -25,6 +25,9 @@
     "docker:dev": "docker compose -f docker-compose.yml --env-file .env.development up -d --wait database",
     "docker:test": "docker compose -f docker-compose.test.yml --env-file .env.test up -d --wait database_test",
     "test:integration": "dotenv -e .env.test -- vitest run --project integration",
+    "migrate:performance": "dotenv -e .env.performance -- tsx tests/performance/migrate.ts",
+    "seed:performance": "dotenv -e .env.performance -- tsx tests/performance/setup.ts",
+    "test:performance": "dotenv -e .env.performance -- tsx tests/performance/benchmark.ts",
     "bootstrap:admin": "dotenv -e .env.development -- tsx src/main/scripts/bootstrap-admin.ts"
   },
   "keywords": [],
@@ -33,11 +36,13 @@
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/autocannon": "^7.12.7",
     "@types/bcrypt": "^6.0.0",
     "@types/busboy": "^1.5.5",
     "@types/node": "^26.1.1",
     "@types/pg": "^8.20.0",
     "@types/supertest": "^7.2.1",
+    "autocannon": "^9.0.0",
     "dotenv-cli": "^11.0.0",
     "eslint": "^10.8.0",
     "prettier": "^3.9.6",

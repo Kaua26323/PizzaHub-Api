@@ -1,0 +1,17 @@
+services:
+  database_performance:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pizzahub_performance_test
+      POSTGRES_USER: pizzahub_performance
+      POSTGRES_PASSWORD: local-performance-only
+    ports:
+      - '127.0.0.1:5434:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U pizzahub_performance -d pizzahub_performance_test']
+      interval: 1s
+      timeout: 5s
+      retries: 20

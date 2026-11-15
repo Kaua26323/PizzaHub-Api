@@ -1207,7 +1207,7 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
   - **Verify:**
     - Every route has at least one success case and its important validation, authentication, authorization, not-found, and conflict cases.
 
-- [ ] **T125** — Measure the initial performance baseline
+- [x] **T125** — Measure the initial performance baseline
   - **Depends on:** T121, T124
   - **Covers:** NFR07
   - **Likely files:** `tests/performance/`, `docs/testing/performance-baseline.md`
