@@ -1,17 +1,19 @@
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
+
 import type { Server } from 'node:http';
 
 import request from 'supertest';
-import { expect } from 'vitest';
+import { beforeEach, expect } from 'vitest';
 
-import { env } from '@/infrastructure/config/env';
-import { makeAccessTokenProvider } from '@/main/dependencies/identity/make-access-token-provider';
-import { createApplicationServer } from '@/main/server';
 import { testPool } from '@tests/setup/postgres';
+import { env } from '@/infrastructure/config/env';
+import { createApplicationServer } from '@/main/server';
+import { makeAccessTokenProvider } from '@/main/dependencies/identity/make-access-token-provider';
 
-const actorId = randomUUID();
+const adminActorId = randomUUID();
+const staffActorId = randomUUID();
 export const categoryId = randomUUID();
 export const otherCategoryId = randomUUID();
 export const absentId = randomUUID();
@@ -36,9 +38,23 @@ const permanentDirectory = env.UPLOAD_DIRECTORY;
 const server: Server = createApplicationServer();
 const tokens = makeAccessTokenProvider();
 const [adminToken, staffToken] = await Promise.all([
-  tokens.issue({ userId: actorId, role: 'ADMIN' }),
-  tokens.issue({ userId: actorId, role: 'STAFF' }),
+  tokens.issue({ userId: adminActorId, role: 'ADMIN' }),
+  tokens.issue({ userId: staffActorId, role: 'STAFF' }),
 ]);
+
+beforeEach(async () => {
+  await testPool.query(
+    `INSERT INTO users (id, name, email, password_hash, role)
+     VALUES ($1, 'Catalog API admin', $2, 'hashed-password', 'ADMIN'),
+            ($3, 'Catalog API staff', $4, 'hashed-password', 'STAFF')`,
+    [
+      adminActorId,
+      `catalog-admin-${adminActorId}@example.com`,
+      staffActorId,
+      `catalog-staff-${staffActorId}@example.com`,
+    ],
+  );
+});
 
 export function api() {
   return request(server);

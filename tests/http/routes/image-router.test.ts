@@ -70,6 +70,15 @@ describe('registerImageRoutes', () => {
     registerImageRoutes(router, {
       allowedRoles: ['ADMIN'],
       accessTokenProvider: accessTokenProvider,
+      usersRepository: {
+        findAuthorizationById: vi.fn(async (userId: string) =>
+          userId === admin.userId
+            ? { id: userId, role: admin.role }
+            : userId === staff.userId
+              ? { id: userId, role: staff.role }
+              : null,
+        ),
+      },
       getProductImageController: new GetProductImageController(permanentDirectory),
     });
 

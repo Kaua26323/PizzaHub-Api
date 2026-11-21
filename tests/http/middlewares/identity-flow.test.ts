@@ -365,6 +365,26 @@ describe('Identity HTTP API with PostgreSQL', () => {
     );
     expect(changedUser.rows[0]?.role).toBe('ADMIN');
 
+    await expect(makeAccessTokenProvider().verify(staffToken)).resolves.toMatchObject({
+      userId: staff.body.data.id,
+      role: 'STAFF',
+    });
+    const staleStaff = await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(401);
+    expect(staleStaff.body.error).toEqual({
+      code: 'INVALID_ACCESS_TOKEN',
+      message: 'Invalid access token.',
+    });
+
+    const promotedToken = (await login(server, 'member@example.com')).body.data
+      .accessToken as string;
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${promotedToken}`)
+      .expect(200);
+
     for (const cookie of staffCookies) {
       const response = await request(server)
         .post('/auth/refresh')
@@ -373,6 +393,62 @@ describe('Identity HTTP API with PostgreSQL', () => {
         .expect(401);
       expectInvalidRefresh(response.body);
     }
+  });
+
+  it('rejects a previously issued ADMIN token after demotion and applies STAFF rules to a new login', async () => {
+    const server = createApplicationServer();
+    const actor = await register(server, 'role-actor@example.com');
+    const target = await register(server, 'role-target@example.com');
+    await testPool.query('UPDATE users SET role = $1 WHERE id = ANY($2::uuid[])', [
+      'ADMIN',
+      [actor.body.data.id, target.body.data.id],
+    ]);
+
+    const actorToken = (await login(server, 'role-actor@example.com')).body.data
+      .accessToken as string;
+    const oldTargetToken = (await login(server, 'role-target@example.com')).body.data
+      .accessToken as string;
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${oldTargetToken}`)
+      .expect(200);
+
+    await request(server)
+      .patch(`/users/${target.body.data.id}/role`)
+      .set('Authorization', `Bearer ${actorToken}`)
+      .send({ role: 'STAFF' })
+      .expect(204);
+
+    await expect(makeAccessTokenProvider().verify(oldTargetToken)).resolves.toMatchObject(
+      {
+        userId: target.body.data.id,
+        role: 'ADMIN',
+      },
+    );
+    const staleAdmin = await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${oldTargetToken}`)
+      .expect(401);
+    expect(staleAdmin.body.error).toEqual({
+      code: 'INVALID_ACCESS_TOKEN',
+      message: 'Invalid access token.',
+    });
+
+    const newTargetToken = (await login(server, 'role-target@example.com')).body.data
+      .accessToken as string;
+    await expect(makeAccessTokenProvider().verify(newTargetToken)).resolves.toMatchObject(
+      {
+        role: 'STAFF',
+      },
+    );
+    await request(server)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${newTargetToken}`)
+      .expect(200);
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${newTargetToken}`)
+      .expect(403);
   });
 
   it('should revoke all own refresh sessions after logout-all', async () => {
@@ -428,6 +504,6 @@ describe('Identity HTTP API with PostgreSQL', () => {
       .get('/users/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(401);
-    expect(response.body.error.code).toBe('AUTHENTICATION_REQUIRED');
+    expect(response.body.error.code).toBe('INVALID_ACCESS_TOKEN');
   });
 });

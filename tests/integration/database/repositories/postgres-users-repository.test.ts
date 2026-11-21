@@ -191,6 +191,39 @@ describe('PostgresUsersRepository', () => {
     });
   });
 
+  describe('findAuthorizationById', () => {
+    it('returns only the current id and role, including after a committed role change', async () => {
+      const user = makeUser();
+      await postgresUsersRepository.create(user);
+
+      await expect(
+        postgresUsersRepository.findAuthorizationById(user.id),
+      ).resolves.toEqual({
+        id: user.id,
+        role: 'ADMIN',
+      });
+      await postgresUsersRepository.changeRoleAndRevokeSessions({
+        userId: user.id,
+        role: 'STAFF',
+        revokedAt: roleChangedAt,
+      });
+      await expect(
+        postgresUsersRepository.findAuthorizationById(user.id),
+      ).resolves.toEqual({
+        id: user.id,
+        role: 'STAFF',
+      });
+    });
+
+    it('returns null for a missing user', async () => {
+      await expect(
+        postgresUsersRepository.findAuthorizationById(
+          '00000000-0000-4000-8000-000000000001',
+        ),
+      ).resolves.toBeNull();
+    });
+  });
+
   describe('findByEmail', () => {
     it('should return a user by email', async () => {
       const { postgresUsersRepository } = makeSut();

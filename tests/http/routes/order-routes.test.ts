@@ -9,6 +9,7 @@ import { sendNoContent } from '@/presentation/http/responses/send-no-content';
 import { AuthenticationError } from '@/application/errors/authentication-error';
 
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
+import type { UserRole } from '@/domain/enums/user-role';
 import type { HttpRequestHandler } from '@/presentation/http/server/create-http-server';
 
 const orderId = '00000000-0000-4000-8000-000000000001';
@@ -26,7 +27,7 @@ const routes = [
   ['patch', `/orders/${orderId}/cancel`, 'cancel'],
 ] as const;
 
-function makeServer() {
+function makeServer(persistedRole: UserRole = 'STAFF') {
   const calls: Array<{ name: string; actor: unknown; params: unknown }> = [];
   const handler =
     (name: string): HttpRequestHandler =>
@@ -50,6 +51,11 @@ function makeServer() {
   const router = new Router();
   registerOrderRoutes(router, {
     accessTokenProvider,
+    usersRepository: {
+      findAuthorizationById: vi.fn(async (userId: string) =>
+        userId === orderId ? { id: userId, role: persistedRole } : null,
+      ),
+    },
     createOrderController: { handler: handler('create') },
     listOrdersController: { handler: handler('list') },
     getOrderController: { handler: handler('get') },
@@ -78,7 +84,7 @@ describe('registerOrderRoutes', () => {
   it.each(['staff', 'admin'] as const)(
     'dispatches every order endpoint to its controller for %s',
     async (token) => {
-      const { server, calls } = makeServer();
+      const { server, calls } = makeServer(token === 'staff' ? 'STAFF' : 'ADMIN');
       for (const [method, path] of routes) {
         const client = request(server);
         await client[method](path).set('Authorization', `Bearer ${token}`).expect(204);
@@ -93,6 +99,25 @@ describe('registerOrderRoutes', () => {
       expect(calls[4]?.params).toEqual({ orderId, itemId });
     },
   );
+
+  it.each([
+    ['admin', 'STAFF'],
+    ['staff', 'ADMIN'],
+  ] as const)('rejects a %s token when the persisted role is %s', async (token, role) => {
+    const { server, calls } = makeServer(role);
+
+    const response = await request(server)
+      .get('/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+
+    expect(response.body).toMatchObject({
+      success: false,
+      data: null,
+      error: { code: 'INVALID_ACCESS_TOKEN', message: expect.any(String) },
+    });
+    expect(calls).toEqual([]);
+  });
 
   it('rejects unsupported order operations with the standard route error', async () => {
     const { server, calls } = makeServer();

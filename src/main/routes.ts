@@ -3,6 +3,8 @@ import { Router } from '@/presentation/http/routes/router';
 import { sendJson } from '@/presentation/http/responses/send-json';
 
 import { makeAccessTokenProvider } from '@/main/dependencies/identity/make-access-token-provider';
+import { pool } from '@/infrastructure/database/postgres/connection/pool';
+import { PostgresUsersRepository } from '@/infrastructure/database/postgres/repositories/postgres-users-repository';
 import { makeRegisterUserController } from '@/main/dependencies/identity/make-register-user-controller';
 import { makeAuthenticateUserController } from '@/main/dependencies/identity/make-authenticate-user-controller';
 import { makeRefreshAuthenticationController } from '@/main/dependencies/identity/make-refresh-authentication-controller';
@@ -50,6 +52,7 @@ const getProductImageController = new GetProductImageController(env.UPLOAD_DIREC
 export function createApplicationRoutes(): Router {
   const route = new Router();
   const jwtTokenProvider = makeAccessTokenProvider();
+  const usersRepository = new PostgresUsersRepository(pool);
 
   route.get('/health', async (_request, response) => {
     sendJson({
@@ -70,6 +73,7 @@ export function createApplicationRoutes(): Router {
   registerIdentityRoutes(route, {
     allowedOrigins: env.WEB_ORIGIN,
     accessTokenProvider: jwtTokenProvider,
+    usersRepository,
     registerUserController: makeRegisterUserController(jsonBodyParserOptions),
     authenticateUserController: makeAuthenticateUserController(jsonBodyParserOptions),
     refreshAuthenticationController: makeRefreshAuthenticationController(),
@@ -82,6 +86,7 @@ export function createApplicationRoutes(): Router {
 
   registerCategoriesRoutes(route, {
     accessTokenProvider: jwtTokenProvider,
+    usersRepository,
     listCategoriesController: makeListCategoriesController(),
     deleteCategoryController: makeDeleteCategoryController(),
     createCategoryController: makeCreateCategoryController(jsonBodyParserOptions),
@@ -90,6 +95,7 @@ export function createApplicationRoutes(): Router {
 
   registerProductRoutes(route, {
     accessTokenProvider: jwtTokenProvider,
+    usersRepository,
     listProductsController: makeListProductsController(),
     createProductController: makeCreateProductController(
       productMultipartOptions,
@@ -109,6 +115,7 @@ export function createApplicationRoutes(): Router {
 
   registerOrderRoutes(route, {
     accessTokenProvider: jwtTokenProvider,
+    usersRepository,
     createOrderController: makeCreateOrderController(jsonBodyParserOptions),
     listOrdersController: makeListOrdersController(),
     getOrderController: makeGetOrderController(),
@@ -123,6 +130,7 @@ export function createApplicationRoutes(): Router {
   registerImageRoutes(route, {
     allowedRoles: ['STAFF', 'ADMIN'],
     accessTokenProvider: jwtTokenProvider,
+    usersRepository,
     getProductImageController,
   });
 

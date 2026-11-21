@@ -2,9 +2,13 @@ import type { Middleware } from './compose-middlewares';
 import { setAuthenticatedActor } from '../request/request-context';
 import { AuthenticationError } from '@/application/errors/authentication-error';
 
+import type { UsersRepository } from '@/application/repositories/users-repository';
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
 
-export function authenticate(accessTokenProvider: AccessTokenProvider): Middleware {
+export function authenticate(
+  accessTokenProvider: AccessTokenProvider,
+  usersRepository: Pick<UsersRepository, 'findAuthorizationById'>,
+): Middleware {
   return async (request, _response, next) => {
     const authorization = request.headers.authorization;
 
@@ -34,8 +38,13 @@ export function authenticate(accessTokenProvider: AccessTokenProvider): Middlewa
     }
 
     const claims = await accessTokenProvider.verify(token);
+    const currentUser = await usersRepository.findAuthorizationById(claims.userId);
 
-    setAuthenticatedActor(request, { id: claims.userId, role: claims.role });
+    if (!currentUser || currentUser.role !== claims.role) {
+      throw new AuthenticationError('INVALID_ACCESS_TOKEN', 'Invalid access token.');
+    }
+
+    setAuthenticatedActor(request, { id: currentUser.id, role: currentUser.role });
 
     return next();
   };

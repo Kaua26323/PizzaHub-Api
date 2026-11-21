@@ -52,6 +52,11 @@ class InMemoryUsersRepository implements UsersRepository {
     return user ? cloneUser(user) : null;
   }
 
+  async findAuthorizationById(userId: string) {
+    const user = this.users.find((item) => item.id === userId);
+    return user ? { id: user.id, role: user.role } : null;
+  }
+
   async findByEmail(email: string): Promise<User | null> {
     const normalizedEmail = email.trim().toLowerCase();
     const user = this.users.find((item) => item.email === normalizedEmail);

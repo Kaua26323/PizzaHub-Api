@@ -6,6 +6,7 @@ import { withTransaction } from '@/infrastructure/database/postgres/connection/t
 
 import type {
   UsersRepository,
+  UserAuthorizationState,
   CreateInitialAdminResult,
   ChangeRoleAndRevokeSessionsParams,
   ChangeRoleAndRevokeSessionsResult,
@@ -88,6 +89,15 @@ class PostgresUsersRepository implements UsersRepository {
     const row = result.rows[0];
 
     return row ? mapUserRow(row) : null;
+  }
+
+  async findAuthorizationById(userId: string): Promise<UserAuthorizationState | null> {
+    const result = await this.pool.query<UserAuthorizationState>(
+      'SELECT id, role FROM users WHERE id = $1',
+      [userId],
+    );
+
+    return result.rows[0] ?? null;
   }
 
   async findByEmail(email: string): Promise<User | null> {
