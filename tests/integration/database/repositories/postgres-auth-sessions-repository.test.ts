@@ -530,17 +530,24 @@ describe('PostgresAuthSessionsRepository', () => {
       ]);
     });
 
-    it('should rotate another session while one session row is locked', async () => {
+    it('should rotate a different user while one user session is locked', async () => {
       const { sut } = makeSut();
 
       const first = makeSession();
       const second = makeSession({
         id: '440e9511-a29b-52e5-b827-557766551123',
+        userId: '550e8400-e29b-41d4-a716-446655440002',
         tokenFamilyId: '440e9511-a29b-52e5-b827-557766551123',
         refreshTokenHash: 'hash:440e9511-a29b-52e5-b827-557766551123',
       });
 
       await insertUser(makeUser());
+      await insertUser(
+        makeUser({
+          id: second.userId,
+          email: 'other@example.com',
+        }),
+      );
       await insertSession(first);
       await insertSession(second);
 

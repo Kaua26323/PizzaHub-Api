@@ -108,6 +108,35 @@ class PostgresAuthSessionsRepository implements AuthSessionsRepository {
     const { currentRefreshTokenHash, revokedAt, successor } = params;
 
     return withTransaction(this.pool, async (client) => {
+      const initial = await client.query<{ user_id: string }>(
+        `
+          SELECT user_id
+          FROM auth_sessions
+          WHERE refresh_token_hash = $1
+        `,
+        [currentRefreshTokenHash],
+      );
+
+      const userId = initial.rows[0]?.user_id;
+
+      if (!userId) {
+        return { status: 'not-found' };
+      }
+
+      const user = await client.query(
+        `
+          SELECT id
+          FROM users
+          WHERE id = $1
+          FOR UPDATE
+        `,
+        [userId],
+      );
+
+      if (user.rowCount === 0) {
+        return { status: 'not-found' };
+      }
+
       const sessionQuery = await client.query<AuthSessionRow>(
         `
           SELECT 
@@ -212,39 +241,86 @@ class PostgresAuthSessionsRepository implements AuthSessionsRepository {
   }
 
   async revokeCurrent(params: RevokeAuthSessionParams): Promise<void> {
-    await this.pool.query(
-      `
-      UPDATE auth_sessions
-      SET revoked_at = $1
-      WHERE refresh_token_hash = $2
-        AND revoked_at IS NULL
-    `,
-      [params.revokedAt, params.refreshTokenHash],
-    );
+    await withTransaction(this.pool, async (client) => {
+      const session = await client.query<{ user_id: string; token_family_id: string }>(
+        `
+          SELECT user_id, token_family_id
+          FROM auth_sessions
+          WHERE refresh_token_hash = $1;
+        `,
+        [params.refreshTokenHash],
+      );
+
+      const owner = session.rows[0];
+      if (!owner) return;
+
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE;', [
+        owner.user_id,
+      ]);
+
+      await client.query(
+        `
+          UPDATE auth_sessions
+          SET revoked_at = $1
+          WHERE token_family_id = $2
+            AND revoked_at IS NULL;
+        `,
+        [params.revokedAt, owner.token_family_id],
+      );
+    });
   }
 
   async revokeAllByUserId(params: RevokeUserAuthSessionsParams): Promise<void> {
-    await this.pool.query(
-      `
-      UPDATE auth_sessions
-      SET revoked_at = $1
-      WHERE user_id = $2
-        AND revoked_at IS NULL;
-    `,
-      [params.revokedAt, params.userId],
-    );
+    await withTransaction(this.pool, async (client) => {
+      await client.query(
+        `
+          SELECT id
+          FROM users
+          WHERE id = $1
+          FOR UPDATE;
+       `,
+        [params.userId],
+      );
+
+      await client.query(
+        `
+          UPDATE auth_sessions
+          SET revoked_at = $1
+          WHERE user_id = $2
+            AND revoked_at IS NULL;
+        `,
+        [params.revokedAt, params.userId],
+      );
+    });
   }
 
   async revokeFamily(params: RevokeAuthSessionFamilyParams): Promise<void> {
-    await this.pool.query(
-      `
-      UPDATE auth_sessions
-      SET revoked_at = $1
-      WHERE token_family_id = $2
-        AND revoked_at IS NULL;
-    `,
-      [params.revokedAt, params.tokenFamilyId],
-    );
+    await withTransaction(this.pool, async (client) => {
+      const owner = await client.query<{ user_id: string }>(
+        `
+          SELECT user_id
+          FROM auth_sessions
+          WHERE token_family_id = $1 
+          LIMIT 1;
+        `,
+        [params.tokenFamilyId],
+      );
+
+      const userId = owner.rows[0]?.user_id;
+      if (!userId) return;
+
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE;', [userId]);
+
+      await client.query(
+        `
+          UPDATE auth_sessions
+          SET revoked_at = $1
+          WHERE token_family_id = $2
+            AND revoked_at IS NULL;
+        `,
+        [params.revokedAt, params.tokenFamilyId],
+      );
+    });
   }
 }
 export { PostgresAuthSessionsRepository };
