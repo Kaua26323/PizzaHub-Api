@@ -6,6 +6,7 @@ describe('product route errors through the application server', () => {
     const response = await api()
       .patch(`/products/${absentId}/status`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .send({ isActive: false })
       .expect(404);
     expectError(response, 'PRODUCT_NOT_FOUND');
@@ -15,6 +16,7 @@ describe('product route errors through the application server', () => {
     const response = await api()
       .delete(`/products/${absentId}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .expect(404);
     expectError(response, 'PRODUCT_NOT_FOUND');
   });

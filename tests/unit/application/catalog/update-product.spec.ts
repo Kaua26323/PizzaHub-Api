@@ -87,6 +87,34 @@ function makeImage(): TemporaryImage {
 }
 
 describe('UpdateProductUseCase', () => {
+  it('rejects stale field and image edits without changing the current product', async () => {
+    const { sut, imageStorage, productsRepository } = makeSut();
+    await productsRepository.create(makeProduct());
+    await sut.execute({
+      actor: makeActor(),
+      productId: 'product-id',
+      expectedVersion: 1,
+      changes: { price: '49.90' },
+    });
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId: 'product-id',
+        expectedVersion: 1,
+        changes: { name: 'Stale name' },
+        image: makeImage(),
+      }),
+    ).rejects.toMatchObject({ code: 'PRODUCT_CONFLICT' });
+
+    expect(await productsRepository.findById('product-id')).toMatchObject({
+      version: 2,
+      product: { name: 'Margherita', price: '49.90', imageKey: 'old-image.webp' },
+    });
+    expect(imageStorage.deletedKeys).toContain('temporary-image.webp');
+    expect(imageStorage.deletedKeys).not.toContain('old-image.webp');
+  });
+
   it('should update the provided product fields when the actor is ADMIN', async () => {
     const { sut, imageStorage, productsRepository } = makeSut();
 
@@ -95,6 +123,7 @@ describe('UpdateProductUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {
         name: 'Pepperoni',
         description: 'Pepperoni and mozzarella.',
@@ -104,7 +133,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product).toMatchObject({
+    expect(product?.product).toMatchObject({
       id: 'product-id',
       name: 'Pepperoni',
       description: 'Pepperoni and mozzarella.',
@@ -137,6 +166,7 @@ describe('UpdateProductUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {
         categoryId: 'new-category-id',
       },
@@ -144,7 +174,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.categoryId).toBe('new-category-id');
+    expect(product?.product.categoryId).toBe('new-category-id');
   });
 
   it('should reject product update when the actor is not ADMIN', async () => {
@@ -157,6 +187,7 @@ describe('UpdateProductUseCase', () => {
         role: 'STAFF',
       }),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {
         name: 'Pepperoni',
       },
@@ -170,7 +201,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.name).toBe('Margherita');
+    expect(product?.product.name).toBe('Margherita');
   });
 
   it('should reject update when the product does not exist', async () => {
@@ -179,6 +210,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'missing-product-id',
+      expectedVersion: 1,
       changes: {
         name: 'Pepperoni',
       },
@@ -201,6 +233,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {
         categoryId: 'missing-category-id',
       },
@@ -222,6 +255,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {
         name: '',
       },
@@ -235,7 +269,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.name).toBe('Margherita');
+    expect(product?.product.name).toBe('Margherita');
   });
 
   it('should replace the product image and delete the old image after a successful update', async () => {
@@ -246,6 +280,7 @@ describe('UpdateProductUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {},
       image: makeImage(),
     });
@@ -260,7 +295,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product).toMatchObject({
+    expect(product?.product).toMatchObject({
       imageKey: 'stored/temporary-image.webp',
       imageMimeType: 'image/webp',
       imageSize: 5_000,
@@ -281,6 +316,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {},
       image: makeImage(),
     });
@@ -292,7 +328,7 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.imageKey).toBe('old-image.webp');
+    expect(product?.product.imageKey).toBe('old-image.webp');
   });
 
   it('should delete the new stored image when product persistence fails', async () => {
@@ -307,6 +343,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {},
       image: makeImage(),
     });
@@ -330,6 +367,7 @@ describe('UpdateProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       changes: {},
       image: makeImage(),
     });
@@ -341,6 +379,6 @@ describe('UpdateProductUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.imageKey).toBe('stored/temporary-image.webp');
+    expect(product?.product.imageKey).toBe('stored/temporary-image.webp');
   });
 });

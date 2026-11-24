@@ -12,6 +12,7 @@ export type ListProductsDTO = {
 
 export type ListedProduct = {
   id: string;
+  version: number;
   name: string;
   description: string;
   price: string;
@@ -34,8 +35,9 @@ class ListProductsUseCase {
 
     const products = await this.productsRepository.listAll(filters);
 
-    return products.map((product) => ({
+    return products.map(({ product, version }) => ({
       id: product.id,
+      version,
       name: product.name,
       description: product.description,
       price: product.price,

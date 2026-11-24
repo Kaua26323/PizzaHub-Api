@@ -8,13 +8,16 @@ describe('PATCH /products/:productId/status', () => {
     const response = await api()
       .patch(`/products/${product.id}/status`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .send({ isActive: false })
       .expect(204);
     expect(response.text).toBe('');
-    const result = await database().query('SELECT is_active FROM products WHERE id=$1', [
-      product.id,
-    ]);
+    const result = await database().query(
+      'SELECT is_active, version FROM products WHERE id=$1',
+      [product.id],
+    );
     expect(result.rows[0].is_active).toBe(false);
+    expect(result.rows[0].version).toBe(2);
   });
 
   it.each([
@@ -28,6 +31,7 @@ describe('PATCH /products/:productId/status', () => {
       const response = await api()
         .patch(`/products/${product.id}/status`)
         .set('Authorization', admin())
+        .set('If-Match', '"product-v1"')
         .send({ isActive: next })
         .expect(204);
       expect(response.text).toBe('');

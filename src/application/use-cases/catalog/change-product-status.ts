@@ -1,29 +1,41 @@
-import type { AuthenticatedActor } from '@/application/authenticated-actor';
+import { ConflictError } from '@/application/errors/conflict-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
+
+import type { AuthenticatedActor } from '@/application/authenticated-actor';
 import type { ProductsRepository } from '@/application/repositories/products-repository';
 
 export type ChangeProductStatusDTO = {
   actor: AuthenticatedActor;
   productId: string;
   isActive: boolean;
+  expectedVersion: number;
 };
 
 class ChangeProductStatusUseCase {
   constructor(private readonly productsRepository: ProductsRepository) {}
 
-  async execute({ actor, productId, isActive }: ChangeProductStatusDTO): Promise<void> {
+  async execute({
+    actor,
+    productId,
+    isActive,
+    expectedVersion,
+  }: ChangeProductStatusDTO): Promise<void> {
     if (actor.role !== 'ADMIN') {
       throw new AuthorizationError('FORBIDDEN');
     }
 
-    const product = await this.productsRepository.findById(productId);
+    const current = await this.productsRepository.findById(productId);
 
-    if (!product) {
+    if (!current) {
       throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
     }
 
-    if (product.isActive === isActive) return;
+    if (current.version !== expectedVersion) {
+      throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during update.');
+    }
+
+    const product = current.product;
 
     if (isActive) {
       product.activate();
@@ -31,7 +43,15 @@ class ChangeProductStatusUseCase {
       product.deactivate();
     }
 
-    await this.productsRepository.update(product);
+    const updated = await this.productsRepository.update(product, expectedVersion);
+
+    if (updated === null) {
+      if (!(await this.productsRepository.findById(productId))) {
+        throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
+      }
+
+      throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during update.');
+    }
   }
 }
 

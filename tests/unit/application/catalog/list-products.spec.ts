@@ -52,6 +52,7 @@ describe('ListProductsUseCase', () => {
     expect(products).toHaveLength(1);
     expect(products[0]).toEqual({
       id: 'product-id-1',
+      version: 1,
       name: 'Four-cheese pizza',
       description: 'A good pizza',
       price: '80.00',
@@ -75,6 +76,7 @@ describe('ListProductsUseCase', () => {
     expect(products).toHaveLength(1);
     expect(products[0]).toEqual({
       id: 'product-id-1',
+      version: 1,
       name: 'Four-cheese pizza',
       description: 'A good pizza',
       price: '80.00',

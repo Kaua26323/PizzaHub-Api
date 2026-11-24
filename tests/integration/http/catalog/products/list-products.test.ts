@@ -28,6 +28,7 @@ describe('GET /products', () => {
         data: [
           {
             id: product.id,
+            etag: '"product-v1"',
             name: 'Margherita',
             price: '30.00',
             categoryId,
@@ -39,6 +40,7 @@ describe('GET /products', () => {
         ],
       });
       expect(response.body.data[0]).not.toHaveProperty('imageKey');
+      expect(response.body.data[0]).not.toHaveProperty('version');
       expect(response.body.data[0].createdAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
       expect(response.body.data[0].updatedAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
     },

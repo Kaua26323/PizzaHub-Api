@@ -22,6 +22,7 @@ export type ConflictErrorCode =
   | 'CATEGORY_NAME_ALREADY_EXISTS'
   | 'CATEGORY_NOT_EMPTY'
   | 'PRODUCT_HAS_ORDER_HISTORY'
+  | 'PRODUCT_CONFLICT'
   | 'ORDER_STATE_CONFLICT';
 
 export type ApplicationErrorCode =

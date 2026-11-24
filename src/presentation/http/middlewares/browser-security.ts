@@ -1,7 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const allowedMethods = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
-const allowedHeaders = new Set(['authorization', 'content-type', 'x-csrf-protection']);
+const allowedHeaders = new Set([
+  'authorization',
+  'content-type',
+  'if-match',
+  'x-csrf-protection',
+]);
 
 export function browserSecurity(
   request: IncomingMessage,

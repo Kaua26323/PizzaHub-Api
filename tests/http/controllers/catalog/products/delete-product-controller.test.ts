@@ -35,9 +35,16 @@ describe('DeleteProductController', () => {
   it('should pass the actor and product ID and return empty HTTP 204', async () => {
     const { execute, server } = makeServer();
 
-    const response = await request(server).delete(`/products/${productId}`).expect(204);
+    const response = await request(server)
+      .delete(`/products/${productId}`)
+      .expect(204)
+      .set('If-Match', '"product-v1"');
 
-    expect(execute).toHaveBeenCalledExactlyOnceWith({ actor: adminActor, productId });
+    expect(execute).toHaveBeenCalledExactlyOnceWith({
+      actor: adminActor,
+      productId,
+      expectedVersion: 1,
+    });
     expect(response.text).toBe('');
     expect(response.body).toEqual({});
   });
@@ -45,7 +52,10 @@ describe('DeleteProductController', () => {
   it('should reject an invalid product UUID before invoking the use case', async () => {
     const { execute, server } = makeServer();
 
-    const response = await request(server).delete('/products/not-a-uuid').expect(400);
+    const response = await request(server)
+      .delete('/products/not-a-uuid')
+      .expect(400)
+      .set('If-Match', '"product-v1"');
 
     expect(response.body).toMatchObject({
       success: false,
@@ -61,7 +71,10 @@ describe('DeleteProductController', () => {
   it('should reject an unauthenticated request before invoking the use case', async () => {
     const { execute, server } = makeServer(false);
 
-    const response = await request(server).delete(`/products/${productId}`).expect(401);
+    const response = await request(server)
+      .delete(`/products/${productId}`)
+      .expect(401)
+      .set('If-Match', '"product-v1"');
 
     expect(response.body).toEqual({
       success: false,
@@ -89,6 +102,7 @@ describe('DeleteProductController', () => {
 
       const response = await request(server)
         .delete(`/products/${productId}`)
+        .set('If-Match', '"product-v1"')
         .expect(status);
 
       expect(response.body).toEqual({
@@ -96,7 +110,11 @@ describe('DeleteProductController', () => {
         data: null,
         error: { code: error.code, message: error.message },
       });
-      expect(execute).toHaveBeenCalledExactlyOnceWith({ actor: adminActor, productId });
+      expect(execute).toHaveBeenCalledExactlyOnceWith({
+        actor: adminActor,
+        productId,
+        expectedVersion: 1,
+      });
     },
   );
 });

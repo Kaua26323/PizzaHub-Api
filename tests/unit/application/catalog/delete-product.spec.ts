@@ -55,6 +55,26 @@ function makeProduct(overrides: Partial<ProductProps> = {}): Product {
 }
 
 describe('DeleteProductUseCase', () => {
+  it('preserves the product and its image when the client version is stale', async () => {
+    const { sut, imageStorage, productsRepository } = makeSut();
+    await productsRepository.create(makeProduct());
+    const current = (await productsRepository.findById('product-id'))!.product;
+    current.changeName('Current name');
+    await productsRepository.update(current, 1);
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId: 'product-id',
+        expectedVersion: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'PRODUCT_CONFLICT' });
+    expect(await productsRepository.findById('product-id')).toMatchObject({
+      version: 2,
+    });
+    expect(imageStorage.deletedKeys).toEqual([]);
+  });
+
   it('should allow an ADMIN to permanently delete a product without order history', async () => {
     const { sut, imageStorage, productsRepository } = makeSut();
 
@@ -65,6 +85,7 @@ describe('DeleteProductUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
     const product = await productsRepository.findById('product-id');
@@ -85,6 +106,7 @@ describe('DeleteProductUseCase', () => {
         role: 'STAFF',
       }),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
     await expect(execution).rejects.toThrow(AuthorizationError);
@@ -105,6 +127,7 @@ describe('DeleteProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'missing-product-id',
+      expectedVersion: 1,
     });
 
     await expect(execution).rejects.toThrow(ResourceNotFoundError);
@@ -126,6 +149,7 @@ describe('DeleteProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
     await expect(execution).rejects.toThrow(ConflictError);
@@ -156,6 +180,7 @@ describe('DeleteProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
     await expect(execution).rejects.toThrow('Product persistence deletion failed.');
@@ -181,9 +206,10 @@ describe('DeleteProductUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
-    expect(repositoryDeleteSpy).toHaveBeenCalledWith('product-id');
+    expect(repositoryDeleteSpy).toHaveBeenCalledWith('product-id', 1);
     expect(imageDeleteSpy).toHaveBeenCalledWith('product-image.webp');
     expect(repositoryDeleteSpy.mock.invocationCallOrder[0]).toBeLessThan(
       imageDeleteSpy.mock.invocationCallOrder[0] as number,
@@ -204,6 +230,7 @@ describe('DeleteProductUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
     });
 
     await expect(execution).rejects.toThrow('Image cleanup failed.');

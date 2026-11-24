@@ -44,6 +44,17 @@ describe('Identity browser security', () => {
       expect(response.headers['access-control-allow-credentials']).toBeUndefined();
     });
 
+    it('should allow If-Match on browser product mutation preflights', async () => {
+      const response = await request(createApplicationServer())
+        .options('/products/00000000-0000-4000-8000-000000000001')
+        .set('Origin', env.WEB_ORIGIN)
+        .set('Access-Control-Request-Method', 'PATCH')
+        .set('Access-Control-Request-Headers', 'Authorization, Content-Type, If-Match')
+        .expect(204);
+
+      expect(response.headers['access-control-allow-headers']).toContain('if-match');
+    });
+
     it('should reject preflight requests with unsupported methods', async () => {
       const server = createApplicationServer();
 

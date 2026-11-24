@@ -161,6 +161,12 @@ npm run bootstrap:admin
 - `PATCH /products/:productId/status` — Change the product's `isActive` value. **Requires ADMIN role.**
 - `DELETE /products/:productId` — Permanently delete a product only when it has no order history. **Requires ADMIN role.**
 
+Product list items expose a reusable strong ETag through the `etag` property (for example, `"product-v1"`).
+
+Product PATCH, status PATCH, and DELETE require the client to send the ETag obtained from the product representation it originally read in the `If-Match` request header.
+
+Missing preconditions return HTTP 428 with `PRECONDITION_REQUIRED`. Malformed values return HTTP 400 with `VALIDATION_ERROR`. Stale versions return HTTP 412 with `PRODUCT_CONFLICT`.
+
 ### Orders
 
 - `POST /orders` — Create a draft order.

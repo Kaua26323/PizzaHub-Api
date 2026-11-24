@@ -2,6 +2,7 @@ import type { ImageMimeTypeProps } from '@/domain/entities/product';
 
 export type ProductResponseDTO = {
   id: string;
+  etag: string;
   name: string;
   description: string;
   price: string;

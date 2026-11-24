@@ -22,6 +22,7 @@ describe('PATCH /products/:productId', () => {
     const response = await api()
       .patch(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .field('name', 'Updated pizza')
       .field('price', '42.50')
       .expect(204);
@@ -44,6 +45,7 @@ describe('PATCH /products/:productId', () => {
     const response = await api()
       .patch(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .attach('image', webp, 'replacement.webp')
       .expect(204);
     expect(response.text).toBe('');
@@ -65,6 +67,7 @@ describe('PATCH /products/:productId', () => {
     await api()
       .patch(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .field('description', 'New recipe')
       .attach('image', png, 'new.png')
       .expect(204);
@@ -83,6 +86,7 @@ describe('PATCH /products/:productId', () => {
     const response = await api()
       .patch(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .field('price', 'not-a-price')
       .attach('image', png, 'new.png')
       .expect(400);
@@ -99,6 +103,7 @@ describe('PATCH /products/:productId', () => {
     const response = await api()
       .patch(`/products/${absentId}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .attach('image', png, 'new.png')
       .expect(404);
     expectError(response, 'PRODUCT_NOT_FOUND');
@@ -112,6 +117,7 @@ describe('PATCH /products/:productId', () => {
     const response = await api()
       .patch(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .field('categoryId', absentId)
       .expect(404);
     expectError(response, 'CATEGORY_NOT_FOUND');

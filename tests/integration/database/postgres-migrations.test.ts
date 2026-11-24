@@ -5,7 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 
 import { testPool } from '@tests/setup/postgres';
 import { env } from '@/infrastructure/config/env';
@@ -92,6 +92,57 @@ async function expectRejectedUpdate(
 }
 
 describe('PostgreSQL migrations', () => {
+  it('backfills existing products to version 1 and defaults new products to version 1', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'pizzahub-version-migration-'));
+    try {
+      const previous = (await readdir(migrationsDirectory)).filter((name) =>
+        /^00[1-6]_.*\.sql$/.test(name),
+      );
+      for (const name of previous) {
+        await copyFile(path.join(migrationsDirectory, name), path.join(directory, name));
+      }
+
+      await withIsolatedSchema(async (pool) => {
+        await runMigrations(pool, { migrationsDirectory: directory });
+        await pool.query(`INSERT INTO categories (id, name) VALUES ($1, 'Pizzas')`, [
+          categoryId,
+        ]);
+        await pool.query(
+          `INSERT INTO products (id, name, description, price, image_key,
+             image_mime_type, image_size, is_active, category_id)
+           VALUES ($1, 'Pizza', 'Description', '30.00', 'old.png',
+             'image/png', 10, true, $2)`,
+          [productId, categoryId],
+        );
+
+        const name = '007_add_product_version.sql';
+        await copyFile(path.join(migrationsDirectory, name), path.join(directory, name));
+        await runMigrations(pool, { migrationsDirectory: directory });
+
+        const old = await pool.query<{ version: number }>(
+          'SELECT version FROM products WHERE id = $1',
+          [productId],
+        );
+        expect(old.rows[0]?.version).toBe(1);
+
+        await pool.query(
+          `INSERT INTO products (id, name, description, price, image_key,
+             image_mime_type, image_size, is_active, category_id)
+           VALUES ($1, 'Another', 'Description', '31.00', 'new.png',
+             'image/png', 10, true, $2)`,
+          [missingId, categoryId],
+        );
+        const fresh = await pool.query<{ version: number }>(
+          'SELECT version FROM products WHERE id = $1',
+          [missingId],
+        );
+        expect(fresh.rows[0]?.version).toBe(1);
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('should apply every migration in order and skip them on a second run', async () => {
     await withIsolatedSchema(async (pool) => {
       const filenames = (await readdir(migrationsDirectory))
