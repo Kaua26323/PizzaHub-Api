@@ -1,16 +1,25 @@
 node_modules
 dist
 coverage
-tests
-
+ 
 .git
+.github
 .gitignore
+
+docs
 
 .env
 .env.*
 !.env.example
+!.env.production.example
+
+*.log
+*.pem
 
 uploads
-*.log
+tests
 
-docs
+.vscode
+.idea
+
+README.md

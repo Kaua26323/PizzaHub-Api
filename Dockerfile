@@ -3,23 +3,23 @@
 ARG NODE_VERSION=24
 
 # ----------------------------------------------
-# Base stage  
+# Base stage
 # ----------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS base
 
 WORKDIR /app
 
 # ----------------------------------------------
-#  build-dependencies stage  
+# Build-dependencies stage
 # ----------------------------------------------
-FROM base as build-dependencies
+FROM base AS build-dependencies
 
 COPY package.json package-lock.json ./
 
 RUN npm ci
 
 # ----------------------------------------------
-#  build stage  
+# Build stage
 # ----------------------------------------------
 FROM build-dependencies AS build
 
@@ -28,7 +28,7 @@ COPY . .
 RUN npm run build
 
 # ----------------------------------------------
-#  production-dependencies stage  
+# Production-dependencies stage
 # ----------------------------------------------
 FROM base AS production-dependencies
 
@@ -39,13 +39,11 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # ----------------------------------------------
-#  production stage  
+# Production stage
 # ----------------------------------------------
-FROM base as production  
+FROM base AS production
 
 ENV NODE_ENV=production
-
-WORKDIR /app
 
 COPY --from=production-dependencies \
   --chown=node:node \
@@ -59,6 +57,10 @@ COPY --from=build \
 
 COPY --chown=node:node package.json ./
 
+COPY --chown=node:node \
+  database/migrations \
+  ./database/migrations
+
 RUN mkdir -p \
   /app/uploads/products \
   /app/uploads/tmp/products \
@@ -69,5 +71,3 @@ USER node
 EXPOSE 3000
 
 CMD ["node", "--enable-source-maps", "dist/server.js"]
-
-

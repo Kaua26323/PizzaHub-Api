@@ -1,15 +1,11 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
 import { env } from '@/infrastructure/config/env';
 import { runMigrations } from '@/infrastructure/database/postgres/migrations/run-migrations';
 
-const currentFilePath = fileURLToPath(import.meta.url);
-const currentDirectory = path.dirname(currentFilePath);
-
-const migrationsDirectory = path.resolve(currentDirectory, '../database/migrations');
+const migrationsDirectory = path.resolve(process.cwd(), 'database/migrations');
 
 const pool = new Pool({
   connectionString: env.DATABASE_URL,
