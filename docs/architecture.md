@@ -474,7 +474,7 @@ PostgreSQL authentication session
 ```text
 Library: jose
 Algorithm: HS256
-Lifetime: 15 minutes
+Lifetime: 15 minutes (default and maximum)
 Transport: JSON response
 Usage: Authorization: Bearer <token>
 Browser storage: application memory
@@ -494,7 +494,7 @@ sensitive data.
 ### 10.3 Refresh Session
 
 ```text
-Lifetime: 7 days maximum
+Lifetime: 7 days (default and maximum)
 Expiration: absolute
 Rotation: every successful refresh
 Persistence: SHA-256 token hash
@@ -834,6 +834,10 @@ UPLOAD_DIRECTORY
 MAX_UPLOAD_SIZE
 ```
 
+`ACCESS_TOKEN_TTL_SECONDS` and `REFRESH_TOKEN_TTL_SECONDS` accept positive
+integers up to 900 seconds (15 minutes) and 604,800 seconds (7 days),
+respectively. Each defaults to its maximum.
+
 ---
 
 ## 14. Money
@@ -964,8 +968,8 @@ No dependency injection framework is required initially.
 | Persistence          | PostgreSQL, `pg`, raw SQL                                  |
 | Validation           | Zod at boundaries                                          |
 | Password hashing     | bcrypt                                                     |
-| Access token         | `jose`, HS256, 15 minutes                                  |
-| Refresh session      | Rotating opaque token, PostgreSQL, 7-day absolute lifetime |
+| Access token         | `jose`, HS256, 15-minute maximum lifetime                  |
+| Refresh session      | Rotating opaque token, PostgreSQL, up to 7 days (absolute) |
 | Browser storage      | Access token in memory, refresh token in HttpOnly cookie   |
 | CSRF                 | Strict cookie, explicit CORS origin, custom header         |
 | Upload parser        | Busboy                                                     |

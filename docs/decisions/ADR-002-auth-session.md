@@ -16,14 +16,16 @@ avoiding persistent browser storage of refresh tokens.
 
 ### Access token
 
-- Lifetime: 15 minutes.
+- Maximum and default lifetime: 15 minutes (900 seconds).
+- `ACCESS_TOKEN_TTL_SECONDS` accepts positive integers up to that maximum.
 - Transport: JSON response.
 - Client usage: Authorization Bearer header.
 - Browser storage: application memory only.
 
 ### Refresh token
 
-- Maximum session lifetime: 7 days.
+- Maximum and default session lifetime: 7 days (604,800 seconds).
+- `REFRESH_TOKEN_TTL_SECONDS` accepts positive integers up to that maximum.
 - Rotation occurs on every successful refresh.
 - Rotation does not extend the original absolute session expiration.
 - PostgreSQL stores only the cryptographic token hash.
