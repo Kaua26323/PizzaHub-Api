@@ -40,11 +40,21 @@ services:
       POSTGRES_USER: ${DB_USER:?DB_USER is required}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
 
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD is required}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?DB_RUNTIME_PASSWORD is required}
+
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
 
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      test:
+        - CMD-SHELL
+        - >-
+          test -f "$${PGDATA}/.initialization-complete"
+          && pg_isready -h 127.0.0.1
+          -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 5

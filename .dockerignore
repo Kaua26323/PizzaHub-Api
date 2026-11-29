@@ -18,6 +18,8 @@ docs
 
 uploads
 tests
+database/init/
+database/security/
 
 .vscode
 .idea
