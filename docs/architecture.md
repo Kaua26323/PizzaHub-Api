@@ -98,6 +98,12 @@ Examples of protected rules:
 Domain must not know about HTTP, PostgreSQL, SQL, routes, controllers,
 environment variables, or storage paths.
 
+Product optimistic concurrency uses a database `version` exposed through an
+Application repository wrapper and HTTP response DTO. The Domain `Product`
+does not carry that persistence metadata. PostgreSQL compares and increments
+the version in one conditional product update; product deletion checks the
+expected version in its delete statement.
+
 ### 4.2 Application
 
 Contains use cases and contracts.
