@@ -10,6 +10,11 @@ import { NodeIdGenerator } from '@/infrastructure/identifiers/node-id-generator'
 import { BcryptPasswordHasher } from '@/infrastructure/cryptography/bcrypt-password-hasher';
 import { PostgresUsersRepository } from '@/infrastructure/database/postgres/repositories/postgres-users-repository';
 
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error('Error: Administrator bootstrap requires an interactive terminal.');
+  process.exit(1);
+}
+
 const systemClock = new SystemClock();
 const idGenerator = new NodeIdGenerator();
 const passwordHasher = new BcryptPasswordHasher(12);
