@@ -796,10 +796,10 @@ GET /images/products/:imageKey
 
 The route rejects traversal and arbitrary paths.
 
-A persistent Docker volume keeps files across container recreation.
-
-Object storage may later replace `LocalImageStorage` without changing
-Application or Domain.
+A persistent Docker volume keeps files across container recreation in the
+current local-storage implementation. Amazon S3 is the selected production
+target. Its adapter and any required image-delivery changes are pending. The
+`ImageStorage` boundary keeps Application and Domain independent of the store.
 
 ---
 
@@ -992,17 +992,47 @@ No dependency injection framework is required initially.
 | ORM                  | None                                                       |
 | Redis                | Not used initially                                         |
 
+### 18.1 Planned Production Deployment
+
+The selected production architecture is documented in
+[ADR-006](decisions/ADR-006-production-deployment-infrastructure.md). It has not
+been deployed. On AWS, an Ubuntu Server EC2 instance will run Nginx and Docker
+Compose services for the PizzaHub API and PostgreSQL. Nginx will terminate
+HTTPS, forward requests to the API over internal HTTP, and enforce the planned
+authentication rate limits.
+
+```text
+Internet clients
+      │ HTTPS
+      ▼
+Nginx (AWS EC2)
+      │ Internal HTTP
+      ▼
+PizzaHub API (Docker on EC2)
+      ├── Private application network ──→ PostgreSQL (Docker on EC2)
+      └── AWS APIs with EC2 IAM role ────→ Amazon S3 (private bucket)
+```
+
+The API's internal port must not be publicly exposed. PostgreSQL must be
+reachable only from the intended private application network. The application
+will validate uploads before storing product images in S3. PostgreSQL will keep
+their object keys and metadata. The current `GET /images/products/:imageKey`
+implementation reads local files, so S3 storage and potentially image delivery
+require implementation work. The current development Compose file publishes
+both the API and database ports and needs a production-specific configuration.
+
 ---
 
 ## 19. Architecture Decision Records
 
-| ADR                                                  | Decision                      |
-| ---------------------------------------------------- | ----------------------------- |
-| [ADR-001](decisions/ADR-001-jwt.md)                  | JWT library and algorithm     |
-| [ADR-002](decisions/ADR-002-auth-session.md)         | Authentication session policy |
-| [ADR-003](decisions/ADR-003-product-image-upload.md) | Product image upload policy   |
-| [ADR-004](decisions/ADR-004-concurrency.md)          | Persistence concurrency       |
-| [ADR-005](decisions/ADR-005-http-contract.md)        | HTTP response contract        |
+| ADR                                                                  | Decision                             |
+| -------------------------------------------------------------------- | ------------------------------------ |
+| [ADR-001](decisions/ADR-001-jwt.md)                                  | JWT library and algorithm            |
+| [ADR-002](decisions/ADR-002-auth-session.md)                         | Authentication session policy        |
+| [ADR-003](decisions/ADR-003-product-image-upload.md)                 | Product image upload policy          |
+| [ADR-004](decisions/ADR-004-concurrency.md)                          | Persistence concurrency              |
+| [ADR-005](decisions/ADR-005-http-contract.md)                        | HTTP response contract               |
+| [ADR-006](decisions/ADR-006-production-deployment-infrastructure.md) | Production deployment infrastructure |
 
 ADRs contain detailed motivation, alternatives, and consequences. This
 document contains only the current high-level architecture.
@@ -1049,12 +1079,13 @@ The following may be decided later:
 ```text
 API documentation tooling
 Structured logging
-Rate limiting
+Authentication rate-limit thresholds and bursts
 Image resizing or normalization
-Production object storage
 CI/CD
-Hosting and reverse proxy
 Monitoring and observability
+EC2 region, instance sizing, and detailed networking
+TLS certificate operations and database backup procedures
+S3 image delivery and interrupted-operation recovery
 ```
 
 Future decisions must preserve current boundaries and contracts.
