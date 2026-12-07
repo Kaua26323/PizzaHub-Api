@@ -40,7 +40,9 @@ Every completed implementation task must satisfy the following rules when applic
 4. New dynamic SQL values use parameters.
 5. No password, hash, access token, refresh token, or sensitive upload data is logged.
 6. Domain and Application layers do not import Presentation or Infrastructure.
-7. Controllers remain thin and do not access PostgreSQL or the file system directly.
+7. Controllers remain thin and do not access PostgreSQL directly. The local
+   image delivery and temporary-upload cleanup exception is documented in the
+   architecture until S3 integration.
 8. Application use cases do not know HTTP status codes.
 9. JSON success and error responses follow the standard discriminated HTTP
    envelope, except for `204 No Content` and successful binary image delivery.
@@ -126,7 +128,7 @@ Freeze the implementation baseline and resolve the few technology choices that m
 - [x] **T005** — Define the initial upload policy
   - **Depends on:** T001
   - **Covers:** NFR08; Architecture — Product Images; ADR-003
-  - **Likely files:** `docs/decisions/ADR-003-product-image-upload.md`, `.env.example`
+  - **Likely files:** `docs/decisions/ADR-003-product-image.md`, `.env.example`
   - **Verify:**
     - JPEG, PNG, and WebP are the only initially accepted formats.
     - The maximum image size is 5 MiB (5,242,880 bytes).
@@ -142,8 +144,8 @@ Freeze the implementation baseline and resolve the few technology choices that m
   - **Verify:**
     - Complete and cancel transitions use conditional updates.
     - Order item changes and submission lock the related order row.
-    - Refresh rotation locks only the matching authentication-session row.
-    - Different authentication sessions may refresh concurrently.
+    - Refresh rotation locks the owning user row before the matching
+      authentication-session row; different users may refresh concurrently.
     - Simultaneous complete/cancel and simultaneous refresh requests against the
       same persisted state cannot both succeed incorrectly.
     - Refresh reuse revokes the affected token family.
@@ -818,11 +820,11 @@ Create migrations, repositories, transactions, constraints, and integration test
   - **Covers:** FR03–FR07; BR21–BR25
   - **Likely files:** `src/infrastructure/database/postgres/repositories/postgres-auth-sessions-repository.ts`
   - **Verify:**
-    - Rotation uses one transaction and locks the matching session row with
-      `SELECT ... FOR UPDATE`.
+    - Rotation uses one transaction and locks the owning user row before the
+      matching session row with `SELECT ... FOR UPDATE`.
     - The old session is revoked and exactly one successor is created atomically.
     - Rotation preserves the original `expires_at`.
-    - Different authentication sessions may rotate concurrently.
+    - Authentication sessions belonging to different users may rotate concurrently.
     - Reuse detection and family revocation are supported.
     - Only deterministic token hashes are persisted.
 
@@ -1215,42 +1217,59 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Representative normal-condition requests are measured.
     - The result documents whether 95% complete under two seconds and identifies any exceptions.
 
-- [ ] **T126** — Perform a security review of authentication, uploads, SQL, logging, and path handling
+- [x] **T126** — Perform a security review of authentication, uploads, SQL, logging, and path handling
   - **Depends on:** T119, T124
   - **Covers:** NFR03–NFR06; NFR08; NFR11; Architecture constraints
-  - **Likely files:** `docs/reviews/security-review.md`
+  - **Likely files:** `docs/reports/t126-security-review.md`
   - **Verify:**
     - All SQL values are parameterized.
     - Secrets are absent from logs.
-    - Refresh rotation/revocation and per-session locking work.
+    - Refresh rotation/revocation and the documented user-before-session
+      locking work.
     - Upload allowlist, 5 MiB limit, content-signature validation, and cleanup work.
     - Path traversal is rejected.
-    - Role checks exist in middleware and protected use cases.
+    - Differentiated role checks exist in middleware and protected use cases;
+      order use cases rely on the documented trusted-actor contract.
+  - **Disposition:** The local security review and its listed verification
+    criteria are complete. Public login/registration ingress limits (SEC-03),
+    trusted client IP handling and EC2 security validation remain release
+    conditions; T126 closure does not certify public exposure.
 
-- [ ] **T127** — Review automated-test coverage against core business rules
+- [x] **T127** — Review automated-test coverage against core business rules
   - **Depends on:** T029, T030, T031, T053, T063, T073, T088, T093, T105, T109, T111, T115, T118, T119
   - **Covers:** NFR09
   - **Likely files:** `vitest.config.ts`, `docs/testing/coverage-review.md`
   - **Verify:**
-    - Every order invariant and lifecycle transition has automated coverage.
-    - Coverage gaps are documented and fixed before completion.
+    - Quantitative coverage is measured and documented.
+    - Core business-rule and order workflow coverage is reviewed.
+    - Remaining coverage gaps are identified and documented.
+    - Additional test implementation and detailed assertion-level
+      traceability are explicitly deferred by the project owner.
 
-- [ ] **T128** — Write the project README and local-development guide
+- [x] **T128** — Write the project README and local-development guide
   - **Depends on:** T121, T123, T124
   - **Covers:** NFR01; Architecture — Technology Stack
-  - **Likely files:** `README.md`, `docs/development.md`
+  - **Likely files:** `README.md`, `docs/deployment/README.md`, `docs/testing/README.md`
   - **Verify:**
     - Setup, environment variables, Docker, migrations, bootstrap, scripts, uploads, authentication flow, and testing commands are documented.
+  - **Disposition:** The README and linked deployment, testing and runbook
+    guides cover the listed topics.
 
 - [ ] **T129** — Perform a final scope and architecture-boundary audit
   - **Depends on:** T126, T127, T128
   - **Covers:** Requirements §8; Domain §12; Architecture — Constraints; Architecture — Open Decisions
-  - **Likely files:** `docs/reviews/final-scope-audit.md`
+  - **Likely files:** `docs/reports/final-scope-audit.md`
   - **Verify:**
     - No deferred feature was implemented accidentally.
     - No Domain/Application dependency points outward.
-    - No controller accesses PostgreSQL or the file system directly.
-    - No raw SQL exists outside Infrastructure.
+    - No controller accesses PostgreSQL directly; the local image delivery and
+      upload cleanup exception is documented for the private deployment.
+    - Business SQL remains in Infrastructure; Main uses only documented
+      operational connectivity probes and migration composition.
+  - **Disposition:** The architecture audit and accepted exceptions are
+    documented. Final closure remains pending a comparison of the committed
+    implementation, configuration and tests with the December 7 validated
+    working tree; HEAD before final commits is not the exact tested revision.
 
 - [ ] **T130** — Create the initial release-readiness checkpoint
   - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129
@@ -1260,3 +1279,6 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - All required tasks are complete.
     - Known limitations and deferred work are recorded.
     - The repository is ready for an initial tagged release or deployment decision.
+  - **Disposition:** Pending final committed-content traceability and the
+    initial release checkpoint. Private EC2 deployment is conditional; public
+    release is not ready.

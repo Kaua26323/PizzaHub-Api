@@ -1,3 +1,9 @@
+> **Historical report:** This document records the T126 security
+> review and its remediation history.
+>
+> For current finding dispositions, see
+> [Security and deployment findings](../security/findings.md).
+
 # T126 — Security Review
 
 ## 1. Objective
@@ -23,7 +29,22 @@ Existing T124 results and test source were evidence of previous runs at that sta
 
 The presented refresh row is locked with `FOR UPDATE`, and revoke-plus-insert is atomic. The partial unique index permits only one active row per family. Thus two rotations of the **same** token cannot both succeed; the existing database test verifies this and the second request causes family revocation. Rotation and session revocation now serialize on the owning user row; see SEC-02. Authenticated requests now check the JWT role against the current database role, but do not check access-token session state; see SEC-01. Public authentication routes have no application-level throttling; see SEC-03. The configurable token lifetimes default to their enforced maxima of 15 minutes for access tokens and 7 days for refresh sessions (SEC-06).
 
-Evidence: `src/application/use-cases/identity/`, `src/infrastructure/authentication/`, `src/infrastructure/cryptography/`, `src/infrastructure/database/postgres/repositories/postgres-auth-sessions-repository.ts`, `postgres-users-repository.ts`, `database/migrations/002_create_auth_sessions.sql`, `src/presentation/http/validation/identity/refresh-token-transport.ts`, `src/presentation/http/middlewares/require-csrf.ts`, and `browser-security.ts`. Tests: `tests/unit/application/identity/`, `tests/integration/adapters/{bcrypt-password-hasher,jwt-access-token-provider,node-refresh-token-generator,node-refresh-token-hasher}.test.ts`, `tests/integration/database/repositories/postgres-auth-sessions-repository.test.ts`, `tests/http/middlewares/{identity-flow,require-csrf,browser-security}.test.ts`. Existing tests cover same-token concurrency, ordinary reuse, expiration, cookie flags, invalid claims, and sequential revocation; the SEC-02 race tests are described below. SEC-01's stale-role regression tests are described below.
+Evidence:
+`src/application/use-cases/identity/`,
+`src/infrastructure/authentication/`,
+`src/infrastructure/cryptography/`,
+`src/infrastructure/database/postgres/repositories/postgres-auth-sessions-repository.ts`,
+`postgres-users-repository.ts`,
+`database/migrations/002_create_auth_sessions.sql`,
+`src/presentation/http/validation/identity/refresh-token-transport.ts`,
+`src/presentation/http/middlewares/require-csrf.ts`,
+`browser-security.ts`.
+Tests:
+`tests/unit/application/identity/`,
+`tests/integration/adapters/{bcrypt-password-hasher,jwt-access-token-provider,node-refresh-token-generator,node-refresh-token-hasher}.test.ts`,
+`tests/integration/database/repositories/postgres-auth-sessions-repository.test.ts`,
+`tests/http/middlewares/{identity-flow,require-csrf,browser-security}.test.ts`.
+Existing tests cover same-token concurrency, ordinary reuse, expiration, cookie flags, invalid claims, and sequential revocation; the SEC-02 race tests are described below. SEC-01's stale-role regression tests are described below.
 
 ### 3.2 Authorization — PARTIAL
 
@@ -94,7 +115,7 @@ Evidence: `package.json`, `package-lock.json`, `src/infrastructure/config/env-sc
 
 ### SEC-03 — Unthrottled public authentication work
 
-- **Status: Pending deployment implementation and verification.** The strategy is to enforce rate limits at the deployment ingress, before requests reach Node.js. AWS EC2 with Nginx has since been selected in ADR-006, but no production limits have been configured or verified, and the API is not currently known to be rate-limited. Configure and verify this control before exposing the API publicly. The deployment requirements and open decisions are in [`docs/deployment-security.md`](../deployment-security.md).
+- **Status: Pending deployment implementation and verification.** The strategy is to enforce rate limits at the deployment ingress, before requests reach Node.js. AWS EC2 with Nginx has since been selected in ADR-006, but no production limits have been configured or verified, and the API is not currently known to be rate-limited. Configure and verify this control before exposing the API publicly. The deployment requirements and open decisions are in [`docs/security/deployment-security.md`](../security/deployment-security.md).
 - **Locations / requirement:** `src/presentation/http/routes/identity-routes.ts:47-48`, `src/application/use-cases/identity/{authenticate-user,register-user}.ts`, `src/main/server.ts:20-34`; NFR03–NFR05, authentication abuse resistance.
 - **Mechanism and conditions:** The public login and registration endpoints have no per-source, per-account, or global request budget in the application. An Internet-facing deployment without an upstream limiter permits repeated guesses and repeated bcrypt/registration work. Login distinguishes valid and invalid credentials correctly by response; it does not perform a dummy bcrypt comparison for an unknown email, so timing may reveal account existence under low-noise conditions. Registration already returns an explicit duplicate-email conflict, so it also reveals existence by design.
 - **Impact / mitigation:** Online password guessing, account creation spam, and CPU/database resource consumption are possible. Password minimum length, bcrypt work factor 12, JSON size limits, and generic login error text reduce some impact; upstream gateway controls were not verified.

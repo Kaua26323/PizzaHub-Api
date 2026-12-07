@@ -43,7 +43,10 @@ All workflows acquire locks in this order:
 
 Refresh-token rotation runs inside one database transaction.
 
-The presented auth_sessions row is selected with FOR UPDATE.
+Rotation first looks up the token's owning user, locks that user row with
+`FOR UPDATE`, then re-reads and locks the matching `auth_sessions` row.
+Revocation and role change use the same user-before-session lock order.
+Different users can refresh concurrently.
 
 The transaction:
 

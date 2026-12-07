@@ -1,3 +1,13 @@
+> **Historical report:** This document records the original
+> database initialization review from 2026-11-28 and the
+> subsequent remediation validation from 2026-11-29.
+>
+> For current finding dispositions, see
+> [Security findings](../security/findings.md).
+>
+> For the latest deployment test results, see
+> [Deployment validation](../testing/deployment-validation.md).
+
 # Production Database Initialization — Validation and Security Review
 
 ## 1. Objective
@@ -362,7 +372,7 @@ recorded checks/test cases: 1,170 PASS, 2 FAIL, 0 BLOCKED**.
 | DB-02   | **MITIGATED**      | Migrator applied all seven migrations, post script revoked runtime rights and detected effective unauthorized rights or a missing history table. The initial history privilege window was observed and remains. No deployment script yet enforces migration → hardening → verification → API start, including after host/container restarts. |
 | DB-03   | **RESOLVED**       | Interactive bootstrap and duplicate behavior passed; all three noninteractive stream cases returned nonzero before prompts/user writes and did not echo input credentials.                                                                                                                                                                   |
 | DB-04   | **RESOLVED**       | Catalog and network tests denied migrator/runtime access to all three default databases, preserved application access and admin access to `postgres`/`template1`, and confirmed the verifier detects an unauthorized default-database grant.                                                                                                 |
-| DB-05   | **ACCEPTED RISK**  | PostgreSQL remains on local/loopback `trust`; Docker-network SCRAM and no published database port were verified. `docs/deployment-security.md` now states this risk and the single-EC2 access assumptions. Container/Docker access must remain restricted.                                                                                   |
+| DB-05   | **ACCEPTED RISK**  | PostgreSQL remains on local/loopback `trust`; Docker-network SCRAM and no published database port were verified. `docs/security/deployment-security.md` now states this risk and the single-EC2 access assumptions. Container/Docker access must remain restricted.                                                                          |
 | DB-06   | **RESOLVED**       | Both shell scripts are 755 in the filesystem and 100755 in Git; PostgreSQL executed them independently on fresh init.                                                                                                                                                                                                                        |
 
 No new functional or security failure was reproduced. Newly identified

@@ -100,3 +100,89 @@ Measured on 2026-11-14 with the environment and workload above. The table uses t
 **Production-mode result: PASS for the measured workload.** The highest observed run P95 was 1,318.06 ms for login, below the 2,000 ms NFR07 threshold. All six scenarios had zero failed requests. Login was the slowest operation; order listing was the slowest read operation after login.
 
 The test used one local machine for the API and load generator, a small starting dataset, a tiny image, and separate steady workloads. Its order-write scenario grew the database throughout the three repetitions. The benchmark does not exercise browser storage of the production `Secure` refresh cookie. These results do not establish NFR07 compliance for every API route or a mixed production workload. No application optimization is justified by this baseline alone; login's tail latency is the first area to profile if later workloads show pressure near the threshold.
+
+## 7. Post-Security Remediation Benchmark — 2026-12-06
+
+### 7.1 Objective and Environment
+
+Repeat the initial local benchmark after the security and deployment changes, including current-user role verification during authentication, refresh-session revocation changes, product optimistic concurrency, and database connection and query timeouts. The objective is to check for material performance regressions and reassess NFR07 for the same selected workload before the first private EC2 deployment.
+
+- **Execution date:** 2026-12-06; report timestamp `2026-12-06T22:13:05.626Z`.
+- **Host:** Intel Xeon E5-2620 v3 at 2.40 GHz, 12 logical CPUs, 31 GiB RAM.
+- **Runtime:** Node.js 24.14.0.
+- **Benchmark configuration:** Autocannon; 10 seconds warm-up, 30 seconds measurement, 10 concurrent HTTP connections, 3 repetitions per scenario (18 measured runs).
+- **Database and fixtures:** The reviewed benchmark scripts retain the dedicated `postgres:17-alpine` Compose service, loopback port 5434, tmpfs data directory, and the fixture definition described in Section 2.
+- **API configuration:** The reviewed procedure uses the compiled API in production mode on `127.0.0.1:4300`. The reviewed pool configuration permits up to 20 connections in production, with a 30-second idle timeout, 5-second connection and statement timeouts, and a 6-second query timeout.
+- **Memory snapshot:** 18 GiB used and 12 GiB available; 8 GiB swap, 108 KiB used. This is a point-in-time host snapshot, not peak memory usage during load.
+- **Git HEAD:** `bf397b0089a5b2bebb7889d25c27cd7b8e148769`.
+- **Working tree:** Dirty, with staged, unstaged, and untracked changes. The benchmark represents the local working tree, not the committed HEAD alone.
+
+The reported workload settings match the initial benchmark. The current kernel, exact PostgreSQL patch version, resolved Autocannon version, database size, actual fixture counts, container resource limits, and peak CPU/RAM/pool utilization were not independently recorded for this run. The same scripts and procedure were used as the comparison basis; the JSON report itself does not attest to every runtime setting.
+
+### 7.2 Production-Mode Results
+
+The same conservative aggregation as Section 5 is used: highest observed run P50/P95/P99 and maximum, lowest successful requests per second, and summed request and error counts. Percentiles are not pooled across repetitions.
+
+| Endpoint                         | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |    Req/s |    Successful / total | Errors (HTTP / connection / timeout) | NFR07 |
+| -------------------------------- | -------: | -------: | -------: | -------: | -------: | --------------------: | -----------------------------------: | ----- |
+| `GET /health`                    |     0.73 |     1.52 |     2.14 |     8.73 | 11,246.2 | 1,064,572 / 1,064,572 |                            0 / 0 / 0 | PASS  |
+| `POST /auth/login`               |   668.85 | 1,315.48 | 1,505.66 | 1,515.61 |     11.3 |         1,027 / 1,027 |                            0 / 0 / 0 | PASS  |
+| `GET /products`                  |    11.26 |    16.79 |    20.36 |    30.45 |    860.7 |       78,549 / 78,549 |                            0 / 0 / 0 | PASS  |
+| `GET /orders`                    |    39.20 |    57.19 |    66.56 |   101.61 |    256.9 |       23,296 / 23,296 |                            0 / 0 / 0 | PASS  |
+| `GET /images/products/:imageKey` |     6.23 |     9.75 |    14.35 |    33.07 |  1,492.7 |     136,875 / 136,875 |                            0 / 0 / 0 | PASS  |
+| `POST /orders`                   |     4.87 |     6.14 |     8.24 |    18.76 |  2,015.3 |     182,524 / 182,524 |                            0 / 0 / 0 | PASS  |
+
+**Per-run P95 (ms), in execution order:**
+
+| Endpoint                         |    Run 1 |    Run 2 |    Run 3 |
+| -------------------------------- | -------: | -------: | -------: |
+| `GET /health`                    |     1.39 |     1.47 |     1.52 |
+| `POST /auth/login`               | 1,308.29 | 1,315.48 | 1,260.67 |
+| `GET /products`                  |    16.79 |    16.42 |    16.27 |
+| `GET /orders`                    |    56.22 |    56.46 |    57.19 |
+| `GET /images/products/:imageKey` |     9.38 |     9.75 |     9.09 |
+| `POST /orders`                   |     6.00 |     6.00 |     6.14 |
+
+All 1,486,843 measured requests returned the expected HTTP status (`200`, or `201` for order creation). All 18 measured runs had zero unexpected HTTP responses, connection errors, and timeouts. All six scenarios passed the benchmark's NFR07 check. The highest observed run P95 was 1,315.48 ms for login, leaving approximately 684.52 ms below the 2,000 ms threshold.
+
+The new result file is `pizzahub-performance-results.json` (normally generated at `/tmp/pizzahub-performance-results.json`). The default output path is overwritten on subsequent invocations; retain a separate dated copy if raw historical results are required.
+
+### 7.3 Comparison with the Initial Baseline
+
+Positive P95 changes indicate higher latency; negative throughput changes indicate fewer successful requests per second. Relative changes are calculated using the published November summary values and the unrounded December measurements, then rounded to two decimal places. They are approximate because the historical values are rounded.
+
+| Endpoint                         | Nov P95 (ms) | Dec P95 (ms) | P95 change | Nov req/s | Dec req/s | Req/s change |
+| -------------------------------- | -----------: | -----------: | ---------: | --------: | --------: | -----------: |
+| `GET /health`                    |         1.35 |         1.52 |    +12.48% |  12,995.6 |  11,246.2 |      -13.46% |
+| `POST /auth/login`               |     1,318.06 |     1,315.48 |     -0.20% |      11.8 |      11.3 |       -3.99% |
+| `GET /products`                  |        10.37 |        16.79 |    +61.89% |   1,133.6 |     860.7 |      -24.07% |
+| `GET /orders`                    |        45.32 |        57.19 |    +26.20% |     313.9 |     256.9 |      -18.16% |
+| `GET /images/products/:imageKey` |         6.06 |         9.75 |    +60.96% |   2,068.2 |   1,492.7 |      -27.83% |
+| `POST /orders`                   |         4.61 |         6.14 |    +33.27% |   2,583.9 |   2,015.3 |      -22.01% |
+
+The largest relative P95 increases occurred in product listing and image delivery, but the absolute increases were approximately 6.42 ms and 3.69 ms. Order listing increased by approximately 11.87 ms and order creation by 1.53 ms. Login P95 remained essentially unchanged, although its P99 increased from 1,332.68 ms to 1,505.66 ms. Throughput was lower in all six scenarios.
+
+The additional database lookup used to verify the authenticated user's current role is a plausible contributor to the increased latency of protected endpoints. However, the comparison does not isolate individual code changes or control all host and database conditions. The health endpoint also showed lower throughput, so the results must not be attributed solely to authentication overhead.
+
+### 7.4 Verification and Limitations
+
+| Check                            | Result                                                                                   |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Workload settings                | PASS — same warm-up, duration, HTTP connections, and repetitions as the initial baseline |
+| Measured responses               | PASS — all 18 runs returned only expected HTTP statuses, with zero recorded failures     |
+| NFR07                            | PASS — worst measured run P95 below 2,000 ms for all six scenarios                       |
+| Revision traceability            | PARTIAL — HEAD recorded, but the working tree contained uncommitted changes              |
+| Resource utilization             | NOT MEASURED — no peak CPU, RAM, or actual connection-pool utilization captured          |
+| EC2 / public ingress performance | NOT MEASURED — local benchmark only                                                      |
+
+The original verification results in Section 5 remain historical evidence. This rerun does not independently repeat the cookie/CORS probe, environment-guard negative cases, or static checks listed there.
+
+The limitations in Section 6 still apply: the API and load generator share one host; the starting fixture is small, images are tiny, PostgreSQL uses tmpfs, and the workloads are separate rather than mixed. Login and order creation grow their respective tables during warm-up and measurement. The benchmark checks expected HTTP statuses and transport failures, not all response semantics or persistence invariants. Ten concurrent HTTP connections do not establish a maximum number of concurrent users. The result cannot be extrapolated directly to EC2, persistent production storage, Nginx/TLS, or internet-facing traffic.
+
+### 7.5 Conclusion and Disposition
+
+**Post-remediation local result: PASS for the measured workload.** Despite increased latency and reduced throughput on several endpoints, all six scenarios remain below the NFR07 P95 threshold with no recorded request failures. No immediate performance optimization is required for the first private deployment on the basis of these results.
+
+Keep the current bcrypt cost and connection-pool configuration for the local baseline. Reassess pool sizing and login tail latency on the actual EC2 environment before public release; do not lower password-hashing cost solely to improve benchmark numbers. Cache, pagination, and query refactoring remain deferred unless measurements or expected workload growth justify them.
+
+The local performance rerun is complete for its defined scope. Proceed to T129 (final architecture and scope audit), final repository verification, and the private EC2 deployment. Production performance validation remains pending.

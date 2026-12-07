@@ -125,6 +125,16 @@ DRAFT → IN_PREPARATION → CANCELLED
 
 All private routes require a valid authentication token.
 
+### Operational endpoints
+
+- `GET /health` — HTTP liveness check; returns HTTP 200 without querying
+  PostgreSQL.
+- `GET /ready` — Database readiness check; returns HTTP 200 when the database
+  probe succeeds and HTTP 503 when it fails.
+
+These operational routes are separate from FR01–FR42. Their deployment
+verification is documented in [deployment validation](testing/deployment-validation.md).
+
 ### Authentication
 
 - `POST /auth/register` — Register a new user with the `STAFF` role.
@@ -166,6 +176,12 @@ Product list items expose a reusable strong ETag through the `etag` property (fo
 Product PATCH, status PATCH, and DELETE require the client to send the ETag obtained from the product representation it originally read in the `If-Match` request header.
 
 Missing preconditions return HTTP 428 with `PRECONDITION_REQUIRED`. Malformed values return HTTP 400 with `VALIDATION_ERROR`. Stale versions return HTTP 412 with `PRODUCT_CONFLICT`.
+
+### Product images
+
+- `GET /images/products/:imageKey` — Deliver a product image to an authenticated
+  user. Successful responses contain binary image data; errors use the
+  standard JSON error envelope.
 
 ### Orders
 
@@ -229,7 +245,7 @@ Missing preconditions return HTTP 428 with `PRECONDITION_REQUIRED`. Malformed va
 ## 7. Non-Functional Requirements
 
 - **NFR01:** The API must be consumable by web and mobile clients.
-- **NFR02:** The API must exchange data using JSON, except for endpoints that upload files, which must use `multipart/form-data`.
+- **NFR02:** The API must exchange data using JSON, except for endpoints that upload files, which must use `multipart/form-data`, successful binary image delivery, and responses without a body (HTTP 204).
 - **NFR03:** Private routes must require authentication.
 - **NFR04:** User passwords must never be stored as plain text.
 - **NFR05:** The API must validate all incoming request data.
@@ -245,6 +261,10 @@ Missing preconditions return HTTP 428 with `PRECONDITION_REQUIRED`. Malformed va
 ---
 
 ## 8. Future Considerations
+
+The initial business scope is unchanged. The production infrastructure
+extension is tracked separately in [tasks](tasks.md) and
+[ADR-006](decisions/ADR-006-production-deployment-infrastructure.md).
 
 The following authentication and user-management capabilities are not part of
 the current implementation scope, but may be added in a future version:
