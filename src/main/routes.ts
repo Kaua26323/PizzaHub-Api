@@ -54,6 +54,36 @@ export function createApplicationRoutes(): Router {
   const jwtTokenProvider = makeAccessTokenProvider();
   const usersRepository = new PostgresUsersRepository(pool);
 
+  route.get('/ready', async (_request, response) => {
+    try {
+      await pool.query('SELECT 1');
+      sendJson({
+        response,
+        statusCode: 200,
+        body: {
+          success: true,
+          data: {
+            status: 'ready',
+          },
+          error: null,
+        },
+      });
+    } catch {
+      sendJson({
+        response,
+        statusCode: 503,
+        body: {
+          success: false,
+          data: null,
+          error: {
+            code: 'INTERNAL_ERROR',
+            message: 'Application is not ready.',
+          },
+        },
+      });
+    }
+  });
+
   route.get('/health', async (_request, response) => {
     sendJson({
       response,
