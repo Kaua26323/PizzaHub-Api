@@ -1,21 +1,73 @@
 name: pizzahub-production
 
 services:
+  db-admin:
+    image: postgres:17-alpine
+
+    profiles:
+      - tools
+
+    environment:
+      DB_NAME: ${DB_NAME:?DB_NAME is required}
+      DB_USER: ${DB_USER:?DB_USER is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    restart: 'no'
+
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME}-api:local
+
+    profiles:
+      - tools
+
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${MIGRATOR_DATABASE_URL:?MIGRATOR_DATABASE_URL is required}
+    command: ['npm', 'run', 'migrate:prod']
+
+    init: true
+
+    restart: 'no'
+
+  db-runtime-check:
+    image: ${COMPOSE_PROJECT_NAME}-api:local
+
+    profiles:
+      - tools
+
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?RUNTIME_DATABASE_URL is required}
+
+    restart: 'no'
+
   api:
+    image: ${COMPOSE_PROJECT_NAME}-api:local
+
     build:
       context: .
       dockerfile: Dockerfile
       target: production
 
-    ports:
-      - '127.0.0.1:3000:3000'
-
-    env_file:
-      - .env.production
-
     environment:
       NODE_ENV: production
+      PORT: ${PORT:-3000}
+      WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required}
 
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?RUNTIME_DATABASE_URL is required}
+
+      JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER is required}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-604800}
+
+      UPLOAD_DIRECTORY: ${UPLOAD_DIRECTORY:-uploads/products}
+      UPLOAD_TEMP_DIRECTORY: ${UPLOAD_TEMP_DIRECTORY:-uploads/tmp/products}
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-5242880}
+
+    ports:
+      - '127.0.0.1:3000:3000'
     depends_on:
       database:
         condition: service_healthy
@@ -24,7 +76,7 @@ services:
       - product_images_prod:/app/uploads
     init: true
 
-    restart: unless-stopped
+    restart: 'no'
 
     logging:
       driver: json-file
