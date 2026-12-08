@@ -13,10 +13,10 @@ Public production exposure is not yet ready.
 The December 7 local regression passed 1,082 application tests and 86
 deployment checks with zero failures; formatting and the production build also
 passed on recheck. **Local validation: PASS** for that dirty working tree.
-**Private EC2 deployment: READY WITH CONDITIONS**, pending final committed-content
-comparison and controlled host preparation. The validated tree had HEAD
-`bf397b0089a5b2bebb7889d25c27cd7b8e148769` before final commits; this is
-not an exact tested commit. **Public release: NOT READY.**
+**Private EC2 deployment: READY WITH CONDITIONS**, pending controlled host
+preparation and validation. The [T129 audit](../reports/final-scope-audit.md)
+records the verified Git revision and final inventory comparison. **Public
+release: NOT READY.**
 
 ## 1. Current deployment topology
 
@@ -221,10 +221,8 @@ rather than publishing port 3000.
 
 ## 6. Before private EC2 deployment
 
-Compare the final committed implementation, configuration and tests with the
-December 7 validated working tree, including files that were untracked during
-the run. Record the final commit and comparison result outside that commit;
-rerun affected checks if the content differs. Prepare the controlled EC2 host,
+Final committed-content traceability is recorded in the
+[T129 audit](../reports/final-scope-audit.md). Prepare the controlled EC2 host,
 lock directory, private environment and persistent volumes, then verify
 networking, database identity, credential isolation, readiness and recovery in
 that environment. Keep the API bound to loopback, PostgreSQL unpublished and
@@ -238,6 +236,6 @@ EC2 database identity and credential-scope verification, secure startup
 orchestration, EC2 network controls, Nginx/TLS, separate login and registration
 rate limits with trusted client IP handling, private S3 integration, backups
 with a verified restore, monitoring, browser HTTPS acceptance and EC2 runtime
-validation. Complete final committed-content traceability.
+validation.
 
 Do not infer public production readiness from a successful local deployment.

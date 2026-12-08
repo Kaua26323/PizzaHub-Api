@@ -252,8 +252,9 @@ On December 7, a distinct regression passed 1,082 application tests and 86
 sequential deployment checks with zero failures. Coverage thresholds, typecheck,
 lint, Bash syntax, ShellCheck and Git whitespace checks passed; Prettier and
 the production build passed on subsequent recheck. The run covered a dirty
-working tree whose HEAD was `bf397b0089a5b2bebb7889d25c27cd7b8e148769`,
-not an exact tested commit. Final committed-content comparison remains pending.
+working tree. The verified Git revision, final inventory comparison and
+resolved `locking.sh` formatting difference are recorded in the
+[T129 audit](../reports/final-scope-audit.md).
 
 The T126 local security review is complete under its listed criteria. SEC-03
 and DEP-LIM-02 remain public-release work; EC2 performance and security/runtime

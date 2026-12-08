@@ -1,11 +1,11 @@
 # T129 — Final scope and architecture audit
 
-Status: **architecture audit complete; final committed-content traceability
-pending**. This report describes the dirty working tree validated on 2026-12-07,
-including pre-existing staged, unstaged and untracked changes. HEAD before the
-final commits was verified as `bf397b0089a5b2bebb7889d25c27cd7b8e148769`;
-it is not the exact tested commit. Historical reports retain their original
-scope and results.
+Status: **complete**. The December 7, 2026 local validation ran on a working
+tree with staged, unstaged and untracked changes. The final comparison verified
+Git revision `21e084eb189cc20daf4f56c0b780db69ddb212a7`, which is the
+permanent reference for the validated implementation. One formatting difference
+was resolved as described below. Historical reports retain their original scope
+and results.
 
 ## Confirmed compliance and scope
 
@@ -23,13 +23,13 @@ scope and results.
 
 ## T129 finding dispositions
 
-| Finding                                | Disposition                                                                              | Evidence and remaining work                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| T129-01 — final revision validation    | **Working-tree regression passed; committed-content comparison pending**                 | On December 7, 1,082 application tests and 86 deployment checks passed with zero failures. Coverage, TypeScript, ESLint, Bash syntax and ShellCheck passed. Prettier and the production build passed on recheck. Compare final committed implementation, configuration and tests with the validated tree before closure.                               |
-| T129-02 — controller filesystem access | **Owner-accepted temporary architectural exception for private local-volume deployment** | `GetProductImageController` opens and streams a file under the configured permanent directory. The parser removes failed partial uploads, create/update controllers remove remaining successfully parsed temporary files, and `LocalImageStorage` finalizes or compensates stored files. Revisit delivery and cleanup ownership during S3 integration. |
-| T129-03 — discarded order actors       | **Owner-accepted narrow trusted-actor contract**                                         | `ADMIN` and `STAFF` have identical order permissions. Authentication verifies JWT claims against the current database role, then sets the actor. An extra role branch in each order use case would reject no valid actor. Keep the actor parameter contract; reconsider if a new role or order-specific permission is introduced.                      |
-| T129-04 — Main operational SQL         | **Owner-accepted narrow architectural exception**                                        | Keep `SELECT 1` in `src/main/server.ts` and `src/main/routes.ts`. Main may probe database connectivity for startup and readiness only. Business queries, repositories, transactions and persistence logic remain forbidden there. `src/main/scripts/migrate.ts` may import `pg` solely to compose the migration pool.                                  |
-| T129-05 — documentation consistency    | **Corrected in current documentation**                                                   | Removed nonexistent implementation-plan links, corrected `.env.example` production-block description and local versus EC2 identity/credential status, refreshed lock-order descriptions, and narrowed PostgreSQL/SQL boundary wording. Historical reports retain their original observations.                                                          |
+| Finding                                | Disposition                                                                                    | Evidence and remaining work                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T129-01 — final revision validation    | **Complete; committed-content traceability verified with one resolved formatting discrepancy** | The original 354-file inventory has 353 exact matches in the verified revision. The sole difference, `tests/deployment/locking.sh`, contains only whitespace changes; Bash syntax, ShellCheck and all 14 isolated locking cases passed on the committed version. See the comparison record below.                                                      |
+| T129-02 — controller filesystem access | **Owner-accepted temporary architectural exception for private local-volume deployment**       | `GetProductImageController` opens and streams a file under the configured permanent directory. The parser removes failed partial uploads, create/update controllers remove remaining successfully parsed temporary files, and `LocalImageStorage` finalizes or compensates stored files. Revisit delivery and cleanup ownership during S3 integration. |
+| T129-03 — discarded order actors       | **Owner-accepted narrow trusted-actor contract**                                               | `ADMIN` and `STAFF` have identical order permissions. Authentication verifies JWT claims against the current database role, then sets the actor. An extra role branch in each order use case would reject no valid actor. Keep the actor parameter contract; reconsider if a new role or order-specific permission is introduced.                      |
+| T129-04 — Main operational SQL         | **Owner-accepted narrow architectural exception**                                              | Keep `SELECT 1` in `src/main/server.ts` and `src/main/routes.ts`. Main may probe database connectivity for startup and readiness only. Business queries, repositories, transactions and persistence logic remain forbidden there. `src/main/scripts/migrate.ts` may import `pg` solely to compose the migration pool.                                  |
+| T129-05 — documentation consistency    | **Corrected in current documentation**                                                         | Removed nonexistent implementation-plan links, corrected `.env.example` production-block description and local versus EC2 identity/credential status, refreshed lock-order descriptions, and narrowed PostgreSQL/SQL boundary wording. Historical reports retain their original observations.                                                          |
 
 ### T129-02 limits
 
@@ -70,14 +70,31 @@ Bash syntax and ShellCheck passed. The initial Prettier check failed only on
 `npm run build` passed separately. Both Git whitespace checks passed. See
 [deployment validation](../testing/deployment-validation.md) for limits.
 
-These results apply to the dirty working tree. For final traceability, capture
-the validated tree's implementation, configuration and test file inventory and
-content hashes, then compare them after the final commits with the committed
-tree. Include staged, unstaged and untracked files in the comparison. Exclude
-documentation-only changes from this content equivalence check, but review
-their final diff separately. Record the final commit hash and the comparison
-result in a later validation record; do not embed a commit's own hash in that
-commit. If any relevant content differs, run the checks affected by the change.
+These results apply to the dirty working tree. The committed revision was
+compared separately below.
+
+## Final committed-revision comparison — December 7, 2026
+
+The original SHA-256 inventory was a temporary local audit artifact. It is not
+tracked, distributed with the repository or required for deployment. Its 354
+paths exactly match the implementation, configuration, dependency, script and
+test inventory in Git revision `21e084eb189cc20daf4f56c0b780db69ddb212a7`;
+no path was missing or added within that scope. The remaining tracked files
+were documentation and ancillary repository files, reviewed separately.
+
+**353 of the 354 inventoried files matched exactly** in both the committed
+revision and working tree. The sole difference was
+`tests/deployment/locking.sh`: a whitespace-only line and trailing whitespace
+were removed. No executable statement changed. The committed file passed
+`bash -n`, ShellCheck 0.9.0 and the isolated locking suite (14 passed, 0 failed).
+This resolves T129-01; the comparison does not claim that all 354 files were
+byte-identical to the original inventory.
+
+The committed revision also retained executable modes for the deployment and
+database initialization scripts. The tracked-file review found no real
+environment file, private key, credential file or generated build, coverage or
+dependency artifact. The tracked-content marker scan found no private-key,
+AWS access-key, GitHub token or live Stripe key marker.
 
 ## Task closure review
 
@@ -87,7 +104,7 @@ commit. If any relevant content differs, run the checks affected by the change.
 | T126 | Complete for its listed local security-review criteria. Public ingress remediation and EC2 security validation remain separate release work.                                                |
 | T127 | Complete under the recorded owner-approved scope: quantitative review and gaps are documented; detailed assertion-level work was deferred.                                                  |
 | T128 | Complete: README and linked guides cover the listed setup and operational topics.                                                                                                           |
-| T129 | Architecture audit complete; task remains open until final committed-content traceability is established.                                                                                   |
+| T129 | Complete: architecture audit and final committed-content traceability are recorded, including the resolved `locking.sh` formatting discrepancy.                                             |
 | T130 | Open: final release checkpoint and required final revision decision are pending.                                                                                                            |
 
 ## Readiness
@@ -95,8 +112,7 @@ commit. If any relevant content differs, run the checks affected by the change.
 **Local validation: PASS** for the December 7 working tree, including the
 successful formatting and build rechecks.
 
-**First private EC2 deployment: READY WITH CONDITIONS.** Verify final
-committed-content equivalence and prepare the controlled EC2 environment.
+**First private EC2 deployment: READY WITH CONDITIONS.** Prepare the controlled EC2 environment.
 Keep the API bound to loopback, PostgreSQL unpublished and public application
 ingress closed. Validate host networking, identity, credentials and operation
 on EC2 before declaring the deployment successful.

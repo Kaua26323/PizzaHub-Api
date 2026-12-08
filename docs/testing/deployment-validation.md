@@ -6,11 +6,11 @@
 EC2 deployment: READY WITH CONDITIONS. Public release: NOT READY.**
 
 On 2026-12-07, the project owner reported a sequential full local regression
-after T129 remediation. The verified pre-commit HEAD was
-`bf397b0089a5b2bebb7889d25c27cd7b8e148769`; staged, unstaged and untracked
-changes were present, so this hash is not the exact tested commit. Final
-committed-content comparison remains pending. This summary does not replace the
-historical reports or the [finding register](../security/findings.md).
+after T129 remediation. The run covered a working tree with staged, unstaged
+and untracked changes. The verified Git revision and final inventory
+comparison are recorded in the [T129 audit](../reports/final-scope-audit.md).
+This summary does not replace the historical reports or the
+[finding register](../security/findings.md).
 
 ## Test strategy and latest results
 
@@ -140,11 +140,10 @@ material. Both findings are resolved in the tested local scope. See the
 
 ## Remaining verification
 
-- Compare the final committed implementation, configuration and tests against
-  the December 7 validated working tree, including previously untracked files.
-  Record the resulting commit hash and equivalence; rerun affected checks if
-  relevant content changed. Keep T129 traceability pending until then.
-- Complete the T130 release checkpoint after final traceability.
+T129 committed-content traceability is complete, with the focused
+`locking.sh` discrepancy resolved in the [final scope audit](../reports/final-scope-audit.md).
+
+- Complete the T130 release checkpoint.
 - Keep the startup orchestration requirement (DEP-LIM-02) open until host/daemon restart behavior and controlled startup have been validated.
 - Verify performance on EC2 before public release; the December 6 local
   post-security recheck passed for its measured workload against the

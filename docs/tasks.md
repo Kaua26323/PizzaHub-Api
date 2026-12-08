@@ -1255,7 +1255,7 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
   - **Disposition:** The README and linked deployment, testing and runbook
     guides cover the listed topics.
 
-- [ ] **T129** — Perform a final scope and architecture-boundary audit
+- [x] **T129** — Perform a final scope and architecture-boundary audit
   - **Depends on:** T126, T127, T128
   - **Covers:** Requirements §8; Domain §12; Architecture — Constraints; Architecture — Open Decisions
   - **Likely files:** `docs/reports/final-scope-audit.md`
@@ -1267,9 +1267,11 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Business SQL remains in Infrastructure; Main uses only documented
       operational connectivity probes and migration composition.
   - **Disposition:** The architecture audit and accepted exceptions are
-    documented. Final closure remains pending a comparison of the committed
-    implementation, configuration and tests with the December 7 validated
-    working tree; HEAD before final commits is not the exact tested revision.
+    documented. T129-01 is closed: the final committed inventory matches the
+    original 354-file validation scope; 353 files match exactly, and the
+    sole `tests/deployment/locking.sh` formatting difference passed focused
+    regression. The verified Git revision is recorded in the
+    [final scope audit](reports/final-scope-audit.md).
 
 - [ ] **T130** — Create the initial release-readiness checkpoint
   - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129
@@ -1279,6 +1281,5 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - All required tasks are complete.
     - Known limitations and deferred work are recorded.
     - The repository is ready for an initial tagged release or deployment decision.
-  - **Disposition:** Pending final committed-content traceability and the
-    initial release checkpoint. Private EC2 deployment is conditional; public
-    release is not ready.
+  - **Disposition:** Pending the initial release checkpoint. Private EC2
+    deployment is conditional; public release is not ready.

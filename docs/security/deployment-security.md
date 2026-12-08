@@ -39,8 +39,9 @@ The December 7 local regression passed 1,082 application tests and 86
 deployment checks with zero failures, including database identity, credential
 isolation, migration privileges, persistence, locking and recovery. This
 supports **local validation: PASS** for the dirty working tree. The first
-private EC2 deployment is **READY WITH CONDITIONS**: compare final committed
-content with that tree and prepare and verify the controlled EC2 environment.
+private EC2 deployment is **READY WITH CONDITIONS**. The final committed
+comparison is recorded in the [T129 audit](../reports/final-scope-audit.md);
+prepare and verify the controlled EC2 environment.
 Keep the API restricted to loopback, PostgreSQL unpublished and public
 application ingress closed. **Public release: NOT READY** until the controls
 below are implemented and verified.
