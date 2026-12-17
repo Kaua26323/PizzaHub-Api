@@ -12,6 +12,8 @@ services:
       DB_USER: ${DB_USER:?DB_USER is required}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
     restart: 'no'
+    networks:
+      - db_internal
 
   migrate:
     image: ${COMPOSE_PROJECT_NAME}-api:local
@@ -27,6 +29,8 @@ services:
     init: true
 
     restart: 'no'
+    networks:
+      - db_internal
 
   db-runtime-check:
     image: ${COMPOSE_PROJECT_NAME}-api:local
@@ -39,6 +43,8 @@ services:
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?RUNTIME_DATABASE_URL is required}
 
     restart: 'no'
+    networks:
+      - db_internal
 
   api:
     image: ${COMPOSE_PROJECT_NAME}-api:local
@@ -83,6 +89,9 @@ services:
       options:
         max-size: '10m'
         max-file: '3'
+    networks:
+      - db_internal
+      - api_egress
 
   database:
     image: postgres:17-alpine
@@ -119,7 +128,15 @@ services:
       options:
         max-size: '10m'
         max-file: '3'
+    networks:
+      - db_internal
 
 volumes:
   postgres_prod_data:
   product_images_prod:
+
+networks:
+  db_internal:
+    internal: true
+  api_egress:
+    driver: bridge
