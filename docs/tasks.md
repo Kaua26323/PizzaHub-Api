@@ -4,14 +4,13 @@
 
 This document converts the approved PizzaHub requirements, domain model, and architecture into small, dependency-ordered implementation tasks.
 
-The task list covers the initial backend scope only. It intentionally excludes:
+Phases 0–13 cover the initial backend scope, and Phase 14 extends production image storage to Amazon S3 (ADR-007). The task list still intentionally excludes:
 
 - Password-change workflow.
 - User-account activation and deactivation.
 - Administrator-initiated revocation of another user's sessions.
 - System-wide administrator logout.
 - Structured product ingredients, additions, removals, and price-changing customizations.
-- Production cloud/object storage.
 
 ## Task notation
 
@@ -1273,8 +1272,76 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     regression. The verified Git revision is recorded in the
     [final scope audit](reports/final-scope-audit.md).
 
+## Phase 14 — Production object storage (Amazon S3)
+
+Replace local permanent product-image storage in production with private Amazon S3 storage while preserving Clean Architecture boundaries and local development/test workflows.
+
+- [ ] **T131** — Document S3 image storage architecture in ADR-007 and install `@aws-sdk/client-s3`
+  - **Depends on:** T005, T129
+  - **Covers:** Architecture — Product Images; ADR-003; ADR-007
+  - **Likely files:** `docs/decisions/ADR-007-s3-image-storage.md`, `package.json`, `package-lock.json`, `docs/tasks.md`
+  - **Verify:**
+    - ADR-007 documents the `ImageStorage` extension, private S3 bucket, IMDSv2 IAM Role authentication, `db_internal` network isolation, prefix-scoped `s3:ListBucket` (`products/*`), and compensation/post-commit cleanup rules.
+    - `@aws-sdk/client-s3` is installed and existing typecheck, lint, build, and tests remain green.
+
+- [ ] **T132** — Extend `ImageStorage` with `get(key)`, decouple `GetProductImageController`, and centralize storage composition
+  - **Depends on:** T131
+  - **Covers:** Architecture — Product Images; Architecture — Dependency Assembly; ADR-007
+  - **Likely files:** `src/application/services/image-storage.ts`, `src/infrastructure/storage/local-image-storage.ts`, `src/presentation/http/controllers/catalog/get-product-image-controller.ts`, `src/main/dependencies/storage/make-image-storage.ts` (new), `src/main/dependencies/products/make-create-product-controller.ts`, `src/main/dependencies/products/make-update-product-controller.ts`, `src/main/dependencies/products/make-delete-product-controller.ts`, `src/main/routes.ts`, `tests/doubles/services/fake-image-storage.ts`, `tests/http/controllers/catalog/get-product-image-controller.test.ts`, `tests/integration/adapters/local-image-storage.test.ts`
+  - **Verify:**
+    - `ImageStorage` exposes `get(key): Promise<StoredImageStream | null>`.
+    - `GetProductImageController` depends on `ImageStorage` with zero `node:fs` imports.
+    - One shared `ImageStorage` instance is composed in `src/main/` and injected into product factories and image delivery.
+    - All existing unit, HTTP, and integration tests pass without regressions.
+
+- [ ] **T133** — Harden image compensation and post-commit cleanup in product use cases
+  - **Depends on:** T132
+  - **Covers:** Architecture — Product Images; ADR-007
+  - **Likely files:** `src/application/use-cases/catalog/create-product.ts`, `src/application/use-cases/catalog/update-product.ts`, `src/application/use-cases/catalog/delete-product.ts`, `tests/unit/application/catalog/`, `tests/integration/http/catalog/uploads/image-compensation.test.ts`
+  - **Verify:**
+    - Cleanup failures inside `catch` blocks are logged with the affected `imageKey` and never mask the original domain/database error (e.g., `409 PRODUCT_CONFLICT` or `404`).
+    - Post-commit deletion of replaced or deleted product images is best-effort with structured error logging so committed PostgreSQL changes do not return `500`.
+    - Unit and integration tests cover storage cleanup failures during rollback and post-commit paths.
+
+- [ ] **T134** — Add S3 storage environment configuration and validation
+  - **Depends on:** T131
+  - **Covers:** Architecture — Validation and Configuration; ADR-007
+  - **Likely files:** `src/infrastructure/config/env-schema.ts`, `.env.example`, `tests/unit/config/environment.spec.ts`
+  - **Verify:**
+    - `IMAGE_STORAGE_PROVIDER` accepts `local` | `s3` and defaults to `local`.
+    - `AWS_REGION`, `S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX` (default `products/`, normalized with trailing `/`) are validated and required when `IMAGE_STORAGE_PROVIDER=s3`.
+    - `local` mode continues booting without AWS environment variables.
+
+- [ ] **T135** — Implement `S3ImageStorage` adapter and unit tests
+  - **Depends on:** T132, T134
+  - **Covers:** Architecture — Product Images; ADR-007
+  - **Likely files:** `src/infrastructure/storage/s3-image-storage.ts` (new), `tests/unit/infrastructure/storage/s3-image-storage.spec.ts` (new)
+  - **Verify:**
+    - `finalize()` uploads the validated local temporary file to `${prefix}${storedKey}` with `ContentType` and removes the local temporary file only after upload succeeds.
+    - `get(key)` returns `null` on `NoSuchKey` (404), rethrows `AccessDenied`/network errors, and streams `Readable` with `contentType` and `contentLength`.
+    - `delete(key)` removes local temporary files without calling S3 unnecessarily and calls `DeleteObject` for permanent keys.
+    - Key validation prevents path traversal and encapsulates the S3 prefix inside the adapter.
+
+- [ ] **T136** — Wire `S3ImageStorage` in composition root and update production Docker Compose
+  - **Depends on:** T133, T134, T135
+  - **Covers:** Architecture — Dependency Assembly; ADR-006; ADR-007
+  - **Likely files:** `src/main/dependencies/storage/make-image-storage.ts`, `compose.prod.yaml`
+  - **Verify:**
+    - `makeImageStorage` instantiates a single shared `S3Client({ region: env.AWS_REGION })` and `S3ImageStorage` when `IMAGE_STORAGE_PROVIDER=s3`, without static AWS keys.
+    - `compose.prod.yaml` passes `IMAGE_STORAGE_PROVIDER`, `AWS_REGION`, `S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX` to `api` while keeping `UPLOAD_TEMP_DIRECTORY` for Busboy staging.
+
+- [ ] **T137** — Plan existing image migration, deploy S3 integration to EC2, and run production smoke tests
+  - **Depends on:** T136
+  - **Covers:** Production deployment; ADR-007
+  - **Likely files:** `docs/deployment/runbook.md`, `docs/deployment/README.md`
+  - **Verify:**
+    - Existing local images (if any in `product_images_prod`) are migrated or accounted for before switching `IMAGE_STORAGE_PROVIDER=s3`.
+    - Production upload, authenticated image retrieval (`GET`), replacement (`PUT`/`PATCH`), deletion (`DELETE`), and missing-key `404` checks pass against Amazon S3 on EC2.
+
+## Phase 14 — Production object storage (Amazon S3)
+
 - [ ] **T130** — Create the initial release-readiness checkpoint
-  - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129
+  - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129, T137
   - **Covers:** Initial backend release
   - **Likely files:** `CHANGELOG.md`
   - **Verify:**
