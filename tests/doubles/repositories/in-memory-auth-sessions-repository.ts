@@ -91,9 +91,12 @@ class InMemoryAuthSessionsRepository implements AuthSessionsRepository {
       (item) => item.refreshTokenHash === params.refreshTokenHash,
     );
 
-    if (session && !session.revokedAt) {
-      session.revokedAt = new Date(params.revokedAt.getTime());
-    }
+    if (!session) return;
+
+    await this.revokeFamily({
+      tokenFamilyId: session.tokenFamilyId,
+      revokedAt: params.revokedAt,
+    });
   }
 
   async revokeAllByUserId(params: RevokeUserAuthSessionsParams): Promise<void> {

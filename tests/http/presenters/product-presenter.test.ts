@@ -5,6 +5,7 @@ import type { ListedProduct } from '@/application/use-cases/catalog/list-product
 
 const product: ListedProduct = {
   id: '00000000-0000-4000-8000-000000000001',
+  version: 1,
   name: 'Pepperoni',
   description: 'Pizza with pepperoni',
   price: '45.90',
@@ -23,6 +24,7 @@ describe('presentProduct', () => {
 
     expect(result).toEqual({
       id: product.id,
+      etag: '"product-v1"',
       name: product.name,
       description: product.description,
       price: product.price,
@@ -36,6 +38,7 @@ describe('presentProduct', () => {
     });
 
     expect(result).not.toHaveProperty('imageKey');
+    expect(result).not.toHaveProperty('version');
   });
 
   it('should encode the image key as a single URL path segment', () => {

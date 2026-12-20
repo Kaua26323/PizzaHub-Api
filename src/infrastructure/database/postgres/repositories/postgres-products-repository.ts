@@ -3,12 +3,14 @@ import { Product } from '@/domain/entities/product';
 import type { ImageMimeTypeProps } from '@/domain/entities/product';
 
 import type {
+  VersionedProduct,
   ProductsRepository,
   ListProductsFilters,
 } from '@/application/repositories/products-repository';
 
 type ProductRow = {
   id: string;
+  version: number;
   name: string;
   description: string;
   price: string;
@@ -91,11 +93,12 @@ class PostgresProductsRepository implements ProductsRepository {
     );
   }
 
-  async findById(productId: string): Promise<Product | null> {
+  async findById(productId: string): Promise<VersionedProduct | null> {
     const queryResult = await this.pool.query<ProductRow>(
       `
         SELECT
           id,
+          version,
           name,
           description,
           price,
@@ -115,15 +118,16 @@ class PostgresProductsRepository implements ProductsRepository {
 
     const [row] = queryResult.rows;
 
-    return row ? mapProductRow(row) : null;
+    return row ? { product: mapProductRow(row), version: row.version } : null;
   }
 
-  async listAll(filters?: ListProductsFilters): Promise<Product[]> {
+  async listAll(filters?: ListProductsFilters): Promise<VersionedProduct[]> {
     const queryResult = filters
       ? await this.pool.query<ProductRow>(
           `
             SELECT
               id,
+              version,
               name,
               description,
               price,
@@ -144,6 +148,7 @@ class PostgresProductsRepository implements ProductsRepository {
           `
             SELECT
               id,
+              version,
               name,
               description,
               price,
@@ -159,7 +164,10 @@ class PostgresProductsRepository implements ProductsRepository {
         `,
         );
 
-    return queryResult.rows.map((row) => mapProductRow(row));
+    return queryResult.rows.map((row) => ({
+      product: mapProductRow(row),
+      version: row.version,
+    }));
   }
 
   async hasOrderHistory(productId: string): Promise<boolean> {
@@ -177,7 +185,7 @@ class PostgresProductsRepository implements ProductsRepository {
     return queryResult.rows[0]?.exists ?? false;
   }
 
-  async update(product: Product): Promise<void> {
+  async update(product: Product, expectedVersion: number): Promise<number | null> {
     const {
       id,
       name,
@@ -191,7 +199,7 @@ class PostgresProductsRepository implements ProductsRepository {
       updatedAt,
     } = product;
 
-    await this.pool.query(
+    const result = await this.pool.query<{ version: number }>(
       `
         UPDATE products
         SET
@@ -203,8 +211,11 @@ class PostgresProductsRepository implements ProductsRepository {
           image_size = $6,
           is_active = $7,
           category_id = $8,
-          updated_at = $9
-        WHERE id = $10;
+          updated_at = $9,
+          version = version + 1
+        WHERE id = $10
+          AND version = $11
+        RETURNING version;
       `,
       [
         name,
@@ -217,18 +228,24 @@ class PostgresProductsRepository implements ProductsRepository {
         categoryId,
         updatedAt,
         id,
+        expectedVersion,
       ],
     );
+
+    return result.rows[0]?.version ?? null;
   }
 
-  async delete(productId: string): Promise<void> {
-    await this.pool.query(
+  async delete(productId: string, expectedVersion: number): Promise<boolean> {
+    const result = await this.pool.query(
       `
         DELETE FROM products
-        WHERE id = $1;
+        WHERE id = $1
+          AND version = $2;
       `,
-      [productId],
+      [productId, expectedVersion],
     );
+
+    return result.rowCount === 1;
   }
 }
 

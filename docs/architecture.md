@@ -53,7 +53,8 @@ Rules:
 - Presentation calls Application use cases.
 - Controllers do not access PostgreSQL directly.
 - Use cases do not know HTTP status codes.
-- Raw SQL remains in Infrastructure.
+- Business SQL remains in Infrastructure. Main has the narrow operational
+  connectivity and migration-composition exceptions described below.
 - Domain does not import external frameworks or libraries.
 
 SOLID principles guide focused responsibilities, small contracts,
@@ -97,6 +98,12 @@ Examples of protected rules:
 
 Domain must not know about HTTP, PostgreSQL, SQL, routes, controllers,
 environment variables, or storage paths.
+
+Product optimistic concurrency uses a database `version` exposed through an
+Application repository wrapper and HTTP response DTO. The Domain `Product`
+does not carry that persistence metadata. PostgreSQL compares and increments
+the version in one conditional product update; product deletion checks the
+expected version in its delete statement.
 
 ### 4.2 Application
 
@@ -297,7 +304,8 @@ Responsibilities:
 
 Boundaries:
 
-- `pg` is imported only by Infrastructure.
+- `pg` is imported by Infrastructure and by the migration composition entry
+  point in `src/main/scripts/migrate.ts`, which constructs the migration pool.
 - Busboy belongs to Presentation.
 - bcrypt and `jose` remain behind Application contracts.
 - Domain does not import Zod.
@@ -325,7 +333,13 @@ locking.
 
 ### 8.2 Raw SQL
 
-No ORM is used. SQL remains inside Infrastructure repositories.
+No ORM is used. Business SQL remains inside Infrastructure repositories.
+Main may issue only `SELECT 1` through the configured pool to check startup
+connectivity and `/ready` database availability. This operational exception
+does not authorize business queries, repository implementations, transaction
+management, or persistence logic in Main. The migration composition entry
+point may import `pg` to construct its migration-only pool; migration execution
+and SQL stay in Infrastructure.
 
 ```sql
 SELECT id, name, email
@@ -337,8 +351,19 @@ Unsafe string concatenation is prohibited.
 
 ### 8.3 Connection Pool
 
-The pool is created once during startup and reused. A new connection is not
-created for every request.
+The application pool is created once and reused. A new connection is not
+created for every request. The current configuration uses a maximum of 20
+connections in production and 5 otherwise, a 30-second idle timeout, and a
+5-second connection-acquisition timeout. PostgreSQL `statement_timeout` is
+5 seconds and the client `query_timeout` is 6 seconds. These limits apply to
+queries using this pool, not to all independent database clients.
+
+An `error` listener handles unexpected errors on idle pooled connections;
+the driver removes failed connections. Startup verifies database access
+before listening. A live API can report database unavailability through
+`/ready` and recover when PostgreSQL returns. See the
+[deployment validation](testing/deployment-validation.md) for tested behavior
+and limitations.
 
 ### 8.4 Transactions
 
@@ -430,23 +455,30 @@ Locks are acquired in this order:
 
 ### Refresh Rotation
 
-The matching `auth_sessions` row is locked with `FOR UPDATE` inside one
-transaction.
+Rotation identifies the token owner, locks that user's row with `FOR UPDATE`,
+then re-reads and locks the matching `auth_sessions` row inside the same
+transaction. Logout, family revocation and role changes serialize on that
+same user row before modifying session rows.
 
-Only one rotation may succeed for the same session. Different sessions may
-refresh concurrently.
+Only one rotation may succeed for the same session. Operations for different
+users can proceed independently; different sessions of one user serialize.
 
 The successor preserves the same `token_family_id` and original absolute
 `expires_at`.
 
 Reuse of a rotated token rejects the request and revokes the family.
 
-Not used initially:
+### Product Mutations
 
-```text
-Global locks, table locks, Redis locks
-Advisory locks, version columns, SERIALIZABLE
-```
+Products use optimistic concurrency with a database version. The version is
+checked atomically by updates and deletes; a successful update increments it.
+Clients use the ETag of the representation they originally read as `If-Match`.
+See [requirements](requirements.md) for the HTTP precondition
+contract and [SEC-04](security/findings.md) for the remediation evidence and
+remaining image-cleanup limitations.
+
+Not used for application concurrency: global locks, table locks, Redis locks,
+advisory locks or SERIALIZABLE isolation.
 
 ---
 
@@ -474,7 +506,7 @@ PostgreSQL authentication session
 ```text
 Library: jose
 Algorithm: HS256
-Lifetime: 15 minutes
+Lifetime: 15 minutes (default and maximum)
 Transport: JSON response
 Usage: Authorization: Bearer <token>
 Browser storage: application memory
@@ -494,7 +526,7 @@ sensitive data.
 ### 10.3 Refresh Session
 
 ```text
-Lifetime: 7 days maximum
+Lifetime: 7 days (default and maximum)
 Expiration: absolute
 Rotation: every successful refresh
 Persistence: SHA-256 token hash
@@ -544,8 +576,11 @@ STAFF
 `ADMIN` includes STAFF permissions and also manages users, categories, and
 products.
 
-Protected use cases verify authorization internally. Route middleware alone is
-not sufficient.
+Use cases with differentiated permissions verify authorization internally.
+Authentication verifies the signed JWT and reads the user's
+current role from PostgreSQL; missing users and stale roles are rejected.
+This is a current-role check, not permanent invalidation of every issued
+access token. See SEC-01 in the [finding register](security/findings.md).
 
 An administrator cannot change their own role.
 
@@ -559,7 +594,9 @@ npm run bootstrap:admin
 
 The command is not an HTTP endpoint. It validates input, hashes the password,
 rejects duplicate email, avoids hard-coded credentials, and returns a non-zero
-status on failure.
+status on failure. The CLI requires an interactive terminal and rejects
+noninteractive input before prompting. Production usage is documented in the
+[deployment guide](deployment/README.md).
 
 ### 10.7 Deferred Features
 
@@ -672,19 +709,22 @@ The HTTP status is authoritative and is not duplicated in `ApiError`.
 
 ### 11.4 Status Mapping
 
-| Status | Use                                                  |
-| ------ | ---------------------------------------------------- |
-| 200    | Read, update, login, refresh, workflow action        |
-| 201    | Resource creation                                    |
-| 204    | Success without body                                 |
-| 400    | Validation or malformed input                        |
-| 401    | Missing or invalid authentication                    |
-| 403    | Insufficient permission                              |
-| 404    | Route or resource not found                          |
-| 409    | Uniqueness, state, deletion, or concurrency conflict |
-| 413    | Request or file too large                            |
-| 415    | Unsupported content or image type                    |
-| 500    | Unexpected internal error                            |
+| Status | Use                                                    |
+| ------ | ------------------------------------------------------ |
+| 200    | Read, update, login, refresh, workflow action          |
+| 201    | Resource creation                                      |
+| 204    | Success without body                                   |
+| 400    | Validation or malformed input                          |
+| 401    | Missing or invalid authentication                      |
+| 403    | Insufficient permission                                |
+| 404    | Route or resource not found                            |
+| 409    | Uniqueness, state, or deletion conflict                |
+| 412    | Stale product version (`PRODUCT_CONFLICT`)             |
+| 413    | Request or file too large                              |
+| 415    | Unsupported content or image type                      |
+| 428    | Missing product precondition (`PRECONDITION_REQUIRED`) |
+| 500    | Unexpected internal error                              |
+| 503    | API not ready (database unavailable)                   |
 
 A `204` response has no JSON body.
 
@@ -694,11 +734,20 @@ JSON error contract.
 Public errors never expose stack traces, SQL, database internals, absolute
 paths, environment variables, credentials, tokens, or session metadata.
 
+### 11.5 Operational Endpoints
+
+- `GET /health`: HTTP 200 when the HTTP server responds; no database query.
+- `GET /ready`: HTTP 200 after a successful database probe (`SELECT 1`);
+  HTTP 503 with a generic error envelope if the probe fails.
+
+These endpoints do not replace authenticated provisioning and privilege
+verification during deployment. See the [runbook](deployment/runbook.md).
+
 ---
 
 ## 12. Product Images
 
-Detailed decision: `docs/decisions/ADR-003-product-image-upload.md`.
+Detailed decision: `docs/decisions/ADR-003-product-image.md`.
 
 ### 12.1 Upload Policy
 
@@ -736,6 +785,11 @@ ImageStorage → stores and removes files
 ```
 
 Busboy belongs to Presentation. `LocalImageStorage` belongs to Infrastructure.
+For the private local-volume deployment, the image delivery controller directly
+opens and streams a file from the configured permanent directory. Its strict
+generated-key pattern and `O_NOFOLLOW` open constrain that access. This is a
+temporary Presentation filesystem exception, not a general controller storage
+responsibility.
 
 The storage contract returns:
 
@@ -759,8 +813,15 @@ Presentation converts `imageKey` into a delivery URL.
 
 ### 12.5 Cleanup
 
-Partial and temporary files are removed when parsing, validation, transport,
-use-case, or database operations fail.
+The multipart parser owns partial writes and removes them on parse or transport
+failure. After successful parsing it transfers the validated temporary path to
+the create or update controller. Those controllers remove a remaining temporary
+file in `finally` after validation or use-case failure. `LocalImageStorage`
+moves the file into permanent storage on finalization and deletes stored images
+when a use case compensates for a failed database operation or replaces an old
+image. Its delete method can also remove a temporary key. The database and
+filesystem are not atomic: process crashes can leave orphan files, and there
+is no orphan-recovery worker.
 
 Create product:
 
@@ -790,10 +851,10 @@ GET /images/products/:imageKey
 
 The route rejects traversal and arbitrary paths.
 
-A persistent Docker volume keeps files across container recreation.
-
-Object storage may later replace `LocalImageStorage` without changing
-Application or Domain.
+A persistent Docker volume keeps files across container recreation in the
+current local-storage implementation. Amazon S3 is the selected production
+target. Its adapter and any required image-delivery changes are pending. The
+`ImageStorage` boundary keeps Application and Domain independent of the store.
 
 ---
 
@@ -816,9 +877,13 @@ A transport-valid value may still be rejected by Domain.
 
 Environment variables are loaded once and validated at startup.
 
-Application receives typed configuration objects.
+Application receives typed configuration objects. The production migration
+command uses database-specific configuration rather than requiring the full
+HTTP/JWT environment. Compose injects a different `DATABASE_URL` for the
+migrator and API runtime. See the [deployment guide](deployment/README.md)
+and `.env.example` for environment-specific setup.
 
-Relevant variables:
+Relevant application variables:
 
 ```text
 PORT
@@ -833,6 +898,10 @@ UPLOAD_TEMP_DIRECTORY
 UPLOAD_DIRECTORY
 MAX_UPLOAD_SIZE
 ```
+
+`ACCESS_TOKEN_TTL_SECONDS` and `REFRESH_TOKEN_TTL_SECONDS` accept positive
+integers up to 900 seconds (15 minutes) and 604,800 seconds (7 days),
+respectively. Each defaults to its maximum.
 
 ---
 
@@ -881,6 +950,10 @@ status codes, envelopes, uploads, image delivery, and error mapping.
 
 Domain and Application tests must run without PostgreSQL.
 
+Deployment regression tests cover preflight, project locking, readiness,
+persistence and database recovery using Bash fixtures and disposable real
+Docker projects. See the [testing guide](testing/README.md).
+
 ---
 
 ## 16. Project Structure
@@ -918,7 +991,12 @@ src/
     └── server.ts
 
 database/
-└── migrations/
+├── init/
+├── migrations/
+└── security/
+
+scripts/
+└── deploy.sh
 
 uploads/
 ├── tmp/products/
@@ -928,6 +1006,9 @@ tests/
 ├── unit/
 ├── integration/
 ├── http/
+├── smoke/
+├── deployment/
+├── performance/
 └── setup/
 ```
 
@@ -964,8 +1045,8 @@ No dependency injection framework is required initially.
 | Persistence          | PostgreSQL, `pg`, raw SQL                                  |
 | Validation           | Zod at boundaries                                          |
 | Password hashing     | bcrypt                                                     |
-| Access token         | `jose`, HS256, 15 minutes                                  |
-| Refresh session      | Rotating opaque token, PostgreSQL, 7-day absolute lifetime |
+| Access token         | `jose`, HS256, 15-minute maximum lifetime                  |
+| Refresh session      | Rotating opaque token, PostgreSQL, up to 7 days (absolute) |
 | Browser storage      | Access token in memory, refresh token in HttpOnly cookie   |
 | CSRF                 | Strict cookie, explicit CORS origin, custom header         |
 | Upload parser        | Busboy                                                     |
@@ -982,17 +1063,68 @@ No dependency injection framework is required initially.
 | ORM                  | None                                                       |
 | Redis                | Not used initially                                         |
 
+### 18.1 Current Local Deployment
+
+`compose.prod.yaml` defines a production-mode single-host deployment.
+The API is bound to host loopback `127.0.0.1:3000`; PostgreSQL has no
+published host port. Named volumes persist database data and local images.
+The database has separate administrative, migration and runtime roles;
+temporary maintenance services receive role-specific configuration. Local
+DEP-SEC-01 identity and DEP-SEC-02 credential-isolation checks passed in their
+recorded scope; the first EC2 deployment has not been verified.
+
+`scripts/deploy.sh` is the intended deployment entry point. It validates
+inputs, locks by Compose project on the host, builds before maintenance,
+verifies database provisioning, checks the migration connection, applies
+migrations, hardens migration history, verifies the runtime connection,
+recreates the API and checks readiness. The API has no automatic Docker
+restart policy; controlled host startup is pending. The local gates do not
+establish EC2 identity, privilege or credential boundaries.
+See the [deployment guide](deployment/README.md), [finding register](security/findings.md)
+and [validation results](testing/deployment-validation.md).
+
+### 18.2 Planned Production Deployment
+
+The selected production architecture is documented in
+[ADR-006](decisions/ADR-006-production-deployment-infrastructure.md). It has not
+been deployed. On AWS, an Ubuntu Server EC2 instance will run Nginx and Docker
+Compose services for the PizzaHub API and PostgreSQL. Nginx will terminate
+HTTPS, forward requests to the API over internal HTTP, and enforce the planned
+authentication rate limits.
+
+```text
+Internet clients
+      │ HTTPS
+      ▼
+Nginx (AWS EC2)
+      │ Internal HTTP
+      ▼
+PizzaHub API (Docker on EC2)
+      ├── Private application network ──→ PostgreSQL (Docker on EC2)
+      └── AWS APIs with EC2 IAM role ────→ Amazon S3 (private bucket)
+```
+
+The API's internal port must not be publicly exposed. PostgreSQL must be
+reachable only from the intended private application network. The application
+will validate uploads before storing product images in S3. PostgreSQL will keep
+their object keys and metadata. The current `GET /images/products/:imageKey`
+implementation reads local files, so S3 storage and potentially image delivery
+require implementation work. Revisit image delivery and temporary-file cleanup
+ownership when integrating S3. The development Compose file is not the
+production deployment entry point.
+
 ---
 
 ## 19. Architecture Decision Records
 
-| ADR                                                  | Decision                      |
-| ---------------------------------------------------- | ----------------------------- |
-| [ADR-001](decisions/ADR-001-jwt.md)                  | JWT library and algorithm     |
-| [ADR-002](decisions/ADR-002-auth-session.md)         | Authentication session policy |
-| [ADR-003](decisions/ADR-003-product-image-upload.md) | Product image upload policy   |
-| [ADR-004](decisions/ADR-004-concurrency.md)          | Persistence concurrency       |
-| [ADR-005](decisions/ADR-005-http-contract.md)        | HTTP response contract        |
+| ADR                                                                  | Decision                             |
+| -------------------------------------------------------------------- | ------------------------------------ |
+| [ADR-001](decisions/ADR-001-jwt.md)                                  | JWT library and algorithm            |
+| [ADR-002](decisions/ADR-002-auth-session.md)                         | Authentication session policy        |
+| [ADR-003](decisions/ADR-003-product-image.md)                        | Product image upload policy          |
+| [ADR-004](decisions/ADR-004-concurrency.md)                          | Persistence concurrency              |
+| [ADR-005](decisions/ADR-005-http-contract.md)                        | HTTP response contract               |
+| [ADR-006](decisions/ADR-006-production-deployment-infrastructure.md) | Production deployment infrastructure |
 
 ADRs contain detailed motivation, alternatives, and consequences. This
 document contains only the current high-level architecture.
@@ -1005,11 +1137,15 @@ document contains only the current high-level architecture.
 - Routes and controllers do not contain business rules.
 - Use cases do not know HTTP status codes.
 - Domain does not import Infrastructure or Presentation.
-- Raw SQL remains inside Infrastructure.
+- Business SQL remains inside Infrastructure. Main may use `SELECT 1` only for
+  startup and readiness connectivity; its migration entry point may compose a
+  `pg` pool. Neither exception permits business persistence in Main.
 - PostgreSQL rows are mapped before leaving Infrastructure.
 - Dynamic SQL values use parameters.
 - Contracts remain focused on use-case needs.
-- Protected use cases verify authorization internally.
+- Protected use cases verify differentiated permissions internally. Order use
+  cases accept a trusted `AuthenticatedActor`; both defined roles may perform
+  every order operation, so an additional role branch would be redundant.
 - An administrator cannot change their own role.
 - Passwords, hashes, and tokens are never logged.
 - Refresh tokens are never persisted in plain text.
@@ -1017,7 +1153,7 @@ document contains only the current high-level architecture.
 - JWTs verify algorithm, issuer, and audience.
 - Refresh rotation preserves absolute expiration.
 - Credentialed CORS uses an explicit allowlist.
-- Different sessions can refresh concurrently.
+- Refresh-session mutations serialize per user; different users can proceed concurrently.
 - Complete and cancel cannot both succeed for the same order.
 - Uploaded names, extensions, MIME values, and paths are not trusted.
 - Images match allowed signatures and do not exceed 5 MiB.
@@ -1039,12 +1175,13 @@ The following may be decided later:
 ```text
 API documentation tooling
 Structured logging
-Rate limiting
+Authentication rate-limit thresholds and bursts
 Image resizing or normalization
-Production object storage
 CI/CD
-Hosting and reverse proxy
 Monitoring and observability
+EC2 region, instance sizing, and detailed networking
+TLS certificate operations and database backup procedures
+S3 image delivery and interrupted-operation recovery
 ```
 
 Future decisions must preserve current boundaries and contracts.

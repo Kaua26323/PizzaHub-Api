@@ -4,14 +4,13 @@
 
 This document converts the approved PizzaHub requirements, domain model, and architecture into small, dependency-ordered implementation tasks.
 
-The task list covers the initial backend scope only. It intentionally excludes:
+Phases 0–13 cover the initial backend scope, and Phase 14 extends production image storage to Amazon S3 (ADR-007). The task list still intentionally excludes:
 
 - Password-change workflow.
 - User-account activation and deactivation.
 - Administrator-initiated revocation of another user's sessions.
 - System-wide administrator logout.
 - Structured product ingredients, additions, removals, and price-changing customizations.
-- Production cloud/object storage.
 
 ## Task notation
 
@@ -40,7 +39,9 @@ Every completed implementation task must satisfy the following rules when applic
 4. New dynamic SQL values use parameters.
 5. No password, hash, access token, refresh token, or sensitive upload data is logged.
 6. Domain and Application layers do not import Presentation or Infrastructure.
-7. Controllers remain thin and do not access PostgreSQL or the file system directly.
+7. Controllers remain thin and do not access PostgreSQL directly. The local
+   image delivery and temporary-upload cleanup exception is documented in the
+   architecture until S3 integration.
 8. Application use cases do not know HTTP status codes.
 9. JSON success and error responses follow the standard discriminated HTTP
    envelope, except for `204 No Content` and successful binary image delivery.
@@ -126,7 +127,7 @@ Freeze the implementation baseline and resolve the few technology choices that m
 - [x] **T005** — Define the initial upload policy
   - **Depends on:** T001
   - **Covers:** NFR08; Architecture — Product Images; ADR-003
-  - **Likely files:** `docs/decisions/ADR-003-product-image-upload.md`, `.env.example`
+  - **Likely files:** `docs/decisions/ADR-003-product-image.md`, `.env.example`
   - **Verify:**
     - JPEG, PNG, and WebP are the only initially accepted formats.
     - The maximum image size is 5 MiB (5,242,880 bytes).
@@ -142,8 +143,8 @@ Freeze the implementation baseline and resolve the few technology choices that m
   - **Verify:**
     - Complete and cancel transitions use conditional updates.
     - Order item changes and submission lock the related order row.
-    - Refresh rotation locks only the matching authentication-session row.
-    - Different authentication sessions may refresh concurrently.
+    - Refresh rotation locks the owning user row before the matching
+      authentication-session row; different users may refresh concurrently.
     - Simultaneous complete/cancel and simultaneous refresh requests against the
       same persisted state cannot both succeed incorrectly.
     - Refresh reuse revokes the affected token family.
@@ -818,11 +819,11 @@ Create migrations, repositories, transactions, constraints, and integration test
   - **Covers:** FR03–FR07; BR21–BR25
   - **Likely files:** `src/infrastructure/database/postgres/repositories/postgres-auth-sessions-repository.ts`
   - **Verify:**
-    - Rotation uses one transaction and locks the matching session row with
-      `SELECT ... FOR UPDATE`.
+    - Rotation uses one transaction and locks the owning user row before the
+      matching session row with `SELECT ... FOR UPDATE`.
     - The old session is revoked and exactly one successor is created atomically.
     - Rotation preserves the original `expires_at`.
-    - Different authentication sessions may rotate concurrently.
+    - Authentication sessions belonging to different users may rotate concurrently.
     - Reuse detection and family revocation are supported.
     - Only deterministic token hashes are persisted.
 
@@ -1167,7 +1168,7 @@ Expose order and order-item workflows and verify concurrent state changes.
 
 Connect concrete dependencies, run acceptance checks, document the project, and verify scope.
 
-- [ ] **T120** — Assemble concrete dependencies in the main composition root
+- [x] **T120** — Assemble concrete dependencies in the main composition root
   - **Depends on:** T083, T084, T085, T086, T087, T089, T090, T091, T092, T108, T110, T112, T114, T117
   - **Covers:** Architecture — Dependency Assembly
   - **Likely files:** `src/main/dependencies/`
@@ -1175,7 +1176,7 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Only the composition root knows concrete adapters.
     - Controllers and use cases receive dependencies explicitly.
 
-- [ ] **T121** — Implement production startup and graceful shutdown
+- [x] **T121** — Implement production startup and graceful shutdown
   - **Depends on:** T120, T014, T095
   - **Covers:** Architecture — Technology Stack; Architecture — Persistence
   - **Likely files:** `src/main/server.ts`
@@ -1184,14 +1185,14 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - SIGINT/SIGTERM close HTTP server and PostgreSQL pool.
     - Startup failure returns a non-zero process status.
 
-- [ ] **T122** — Run a Docker Compose persistence smoke test
+- [x] **T122** — Run a Docker Compose persistence smoke test
   - **Depends on:** T016, T121, T115
   - **Covers:** Architecture — Technology Stack; Architecture — Product Images
   - **Likely files:** `docs/testing/docker-smoke.md`
   - **Verify:**
     - Database data and product images survive API container recreation.
 
-- [ ] **T123** — Run a bootstrap-admin smoke test
+- [x] **T123** — Run a bootstrap-admin smoke test
   - **Depends on:** T094, T121
   - **Covers:** FR15; NFR12
   - **Likely files:** `docs/testing/bootstrap-smoke.md`
@@ -1200,14 +1201,14 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Duplicate execution is handled safely.
     - No secret appears in output or logs.
 
-- [ ] **T124** — Create and execute an API acceptance matrix for every current route
+- [x] **T124** — Create and execute an API acceptance matrix for every current route
   - **Depends on:** T109, T111, T115, T118, T121
   - **Covers:** FR01–FR42
   - **Likely files:** `docs/testing/api-acceptance.md`
   - **Verify:**
     - Every route has at least one success case and its important validation, authentication, authorization, not-found, and conflict cases.
 
-- [ ] **T125** — Measure the initial performance baseline
+- [x] **T125** — Measure the initial performance baseline
   - **Depends on:** T121, T124
   - **Covers:** NFR07
   - **Likely files:** `tests/performance/`, `docs/testing/performance-baseline.md`
@@ -1215,48 +1216,137 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
     - Representative normal-condition requests are measured.
     - The result documents whether 95% complete under two seconds and identifies any exceptions.
 
-- [ ] **T126** — Perform a security review of authentication, uploads, SQL, logging, and path handling
+- [x] **T126** — Perform a security review of authentication, uploads, SQL, logging, and path handling
   - **Depends on:** T119, T124
   - **Covers:** NFR03–NFR06; NFR08; NFR11; Architecture constraints
-  - **Likely files:** `docs/reviews/security-review.md`
+  - **Likely files:** `docs/reports/t126-security-review.md`
   - **Verify:**
     - All SQL values are parameterized.
     - Secrets are absent from logs.
-    - Refresh rotation/revocation and per-session locking work.
+    - Refresh rotation/revocation and the documented user-before-session
+      locking work.
     - Upload allowlist, 5 MiB limit, content-signature validation, and cleanup work.
     - Path traversal is rejected.
-    - Role checks exist in middleware and protected use cases.
+    - Differentiated role checks exist in middleware and protected use cases;
+      order use cases rely on the documented trusted-actor contract.
+  - **Disposition:** The local security review and its listed verification
+    criteria are complete. Public login/registration ingress limits (SEC-03),
+    trusted client IP handling and EC2 security validation remain release
+    conditions; T126 closure does not certify public exposure.
 
-- [ ] **T127** — Review automated-test coverage against core business rules
+- [x] **T127** — Review automated-test coverage against core business rules
   - **Depends on:** T029, T030, T031, T053, T063, T073, T088, T093, T105, T109, T111, T115, T118, T119
   - **Covers:** NFR09
   - **Likely files:** `vitest.config.ts`, `docs/testing/coverage-review.md`
   - **Verify:**
-    - Every order invariant and lifecycle transition has automated coverage.
-    - Coverage gaps are documented and fixed before completion.
+    - Quantitative coverage is measured and documented.
+    - Core business-rule and order workflow coverage is reviewed.
+    - Remaining coverage gaps are identified and documented.
+    - Additional test implementation and detailed assertion-level
+      traceability are explicitly deferred by the project owner.
 
-- [ ] **T128** — Write the project README and local-development guide
+- [x] **T128** — Write the project README and local-development guide
   - **Depends on:** T121, T123, T124
   - **Covers:** NFR01; Architecture — Technology Stack
-  - **Likely files:** `README.md`, `docs/development.md`
+  - **Likely files:** `README.md`, `docs/deployment/README.md`, `docs/testing/README.md`
   - **Verify:**
     - Setup, environment variables, Docker, migrations, bootstrap, scripts, uploads, authentication flow, and testing commands are documented.
+  - **Disposition:** The README and linked deployment, testing and runbook
+    guides cover the listed topics.
 
-- [ ] **T129** — Perform a final scope and architecture-boundary audit
+- [x] **T129** — Perform a final scope and architecture-boundary audit
   - **Depends on:** T126, T127, T128
   - **Covers:** Requirements §8; Domain §12; Architecture — Constraints; Architecture — Open Decisions
-  - **Likely files:** `docs/reviews/final-scope-audit.md`
+  - **Likely files:** `docs/reports/final-scope-audit.md`
   - **Verify:**
     - No deferred feature was implemented accidentally.
     - No Domain/Application dependency points outward.
-    - No controller accesses PostgreSQL or the file system directly.
-    - No raw SQL exists outside Infrastructure.
+    - No controller accesses PostgreSQL directly; the local image delivery and
+      upload cleanup exception is documented for the private deployment.
+    - Business SQL remains in Infrastructure; Main uses only documented
+      operational connectivity probes and migration composition.
+  - **Disposition:** The architecture audit and accepted exceptions are
+    documented. T129-01 is closed: the final committed inventory matches the
+    original 354-file validation scope; 353 files match exactly, and the
+    sole `tests/deployment/locking.sh` formatting difference passed focused
+    regression. The verified Git revision is recorded in the
+    [final scope audit](reports/final-scope-audit.md).
+
+## Phase 14 — Production object storage (Amazon S3)
+
+Replace local permanent product-image storage in production with private Amazon S3 storage while preserving Clean Architecture boundaries and local development/test workflows.
+
+- [ ] **T131** — Document S3 image storage architecture in ADR-007 and install `@aws-sdk/client-s3`
+  - **Depends on:** T005, T129
+  - **Covers:** Architecture — Product Images; ADR-003; ADR-007
+  - **Likely files:** `docs/decisions/ADR-007-s3-image-storage.md`, `package.json`, `package-lock.json`, `docs/tasks.md`
+  - **Verify:**
+    - ADR-007 documents the `ImageStorage` extension, private S3 bucket, IMDSv2 IAM Role authentication, `db_internal` network isolation, prefix-scoped `s3:ListBucket` (`products/*`), and compensation/post-commit cleanup rules.
+    - `@aws-sdk/client-s3` is installed and existing typecheck, lint, build, and tests remain green.
+
+- [ ] **T132** — Extend `ImageStorage` with `get(key)`, decouple `GetProductImageController`, and centralize storage composition
+  - **Depends on:** T131
+  - **Covers:** Architecture — Product Images; Architecture — Dependency Assembly; ADR-007
+  - **Likely files:** `src/application/services/image-storage.ts`, `src/infrastructure/storage/local-image-storage.ts`, `src/presentation/http/controllers/catalog/get-product-image-controller.ts`, `src/main/dependencies/storage/make-image-storage.ts` (new), `src/main/dependencies/products/make-create-product-controller.ts`, `src/main/dependencies/products/make-update-product-controller.ts`, `src/main/dependencies/products/make-delete-product-controller.ts`, `src/main/routes.ts`, `tests/doubles/services/fake-image-storage.ts`, `tests/http/controllers/catalog/get-product-image-controller.test.ts`, `tests/integration/adapters/local-image-storage.test.ts`
+  - **Verify:**
+    - `ImageStorage` exposes `get(key): Promise<StoredImageStream | null>`.
+    - `GetProductImageController` depends on `ImageStorage` with zero `node:fs` imports.
+    - One shared `ImageStorage` instance is composed in `src/main/` and injected into product factories and image delivery.
+    - All existing unit, HTTP, and integration tests pass without regressions.
+
+- [ ] **T133** — Harden image compensation and post-commit cleanup in product use cases
+  - **Depends on:** T132
+  - **Covers:** Architecture — Product Images; ADR-007
+  - **Likely files:** `src/application/use-cases/catalog/create-product.ts`, `src/application/use-cases/catalog/update-product.ts`, `src/application/use-cases/catalog/delete-product.ts`, `tests/unit/application/catalog/`, `tests/integration/http/catalog/uploads/image-compensation.test.ts`
+  - **Verify:**
+    - Cleanup failures inside `catch` blocks are logged with the affected `imageKey` and never mask the original domain/database error (e.g., `409 PRODUCT_CONFLICT` or `404`).
+    - Post-commit deletion of replaced or deleted product images is best-effort with structured error logging so committed PostgreSQL changes do not return `500`.
+    - Unit and integration tests cover storage cleanup failures during rollback and post-commit paths.
+
+- [ ] **T134** — Add S3 storage environment configuration and validation
+  - **Depends on:** T131
+  - **Covers:** Architecture — Validation and Configuration; ADR-007
+  - **Likely files:** `src/infrastructure/config/env-schema.ts`, `.env.example`, `tests/unit/config/environment.spec.ts`
+  - **Verify:**
+    - `IMAGE_STORAGE_PROVIDER` accepts `local` | `s3` and defaults to `local`.
+    - `AWS_REGION`, `S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX` (default `products/`, normalized with trailing `/`) are validated and required when `IMAGE_STORAGE_PROVIDER=s3`.
+    - `local` mode continues booting without AWS environment variables.
+
+- [ ] **T135** — Implement `S3ImageStorage` adapter and unit tests
+  - **Depends on:** T132, T134
+  - **Covers:** Architecture — Product Images; ADR-007
+  - **Likely files:** `src/infrastructure/storage/s3-image-storage.ts` (new), `tests/unit/infrastructure/storage/s3-image-storage.spec.ts` (new)
+  - **Verify:**
+    - `finalize()` uploads the validated local temporary file to `${prefix}${storedKey}` with `ContentType` and removes the local temporary file only after upload succeeds.
+    - `get(key)` returns `null` on `NoSuchKey` (404), rethrows `AccessDenied`/network errors, and streams `Readable` with `contentType` and `contentLength`.
+    - `delete(key)` removes local temporary files without calling S3 unnecessarily and calls `DeleteObject` for permanent keys.
+    - Key validation prevents path traversal and encapsulates the S3 prefix inside the adapter.
+
+- [ ] **T136** — Wire `S3ImageStorage` in composition root and update production Docker Compose
+  - **Depends on:** T133, T134, T135
+  - **Covers:** Architecture — Dependency Assembly; ADR-006; ADR-007
+  - **Likely files:** `src/main/dependencies/storage/make-image-storage.ts`, `compose.prod.yaml`
+  - **Verify:**
+    - `makeImageStorage` instantiates a single shared `S3Client({ region: env.AWS_REGION })` and `S3ImageStorage` when `IMAGE_STORAGE_PROVIDER=s3`, without static AWS keys.
+    - `compose.prod.yaml` passes `IMAGE_STORAGE_PROVIDER`, `AWS_REGION`, `S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX` to `api` while keeping `UPLOAD_TEMP_DIRECTORY` for Busboy staging.
+
+- [ ] **T137** — Plan existing image migration, deploy S3 integration to EC2, and run production smoke tests
+  - **Depends on:** T136
+  - **Covers:** Production deployment; ADR-007
+  - **Likely files:** `docs/deployment/runbook.md`, `docs/deployment/README.md`
+  - **Verify:**
+    - Existing local images (if any in `product_images_prod`) are migrated or accounted for before switching `IMAGE_STORAGE_PROVIDER=s3`.
+    - Production upload, authenticated image retrieval (`GET`), replacement (`PUT`/`PATCH`), deletion (`DELETE`), and missing-key `404` checks pass against Amazon S3 on EC2.
+
+## Phase 14 — Production object storage (Amazon S3)
 
 - [ ] **T130** — Create the initial release-readiness checkpoint
-  - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129
+  - **Depends on:** T122, T123, T124, T125, T126, T127, T128, T129, T137
   - **Covers:** Initial backend release
   - **Likely files:** `CHANGELOG.md`
   - **Verify:**
     - All required tasks are complete.
     - Known limitations and deferred work are recorded.
     - The repository is ready for an initial tagged release or deployment decision.
+  - **Disposition:** Pending the initial release checkpoint. Private EC2
+    deployment is conditional; public release is not ready.

@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import { sendNoContent } from '@/presentation/http/responses/send-no-content';
 import { getRequestContext } from '@/presentation/http/request/request-context';
 import { busboyMultipartParser } from '@/presentation/http/parsers/busboy-multipart-parse';
+import { parseProductIfMatch } from '@/presentation/http/validation/catalog/product-if-match';
 
 import { ValidationError } from '@/application/errors/validation-error';
 import { AuthenticationError } from '@/application/errors/authentication-error';
@@ -33,6 +34,7 @@ class UpdateProductController {
     }
 
     const { productId } = productIdParamsSchema.parse(params);
+    const expectedVersion = parseProductIfMatch(request.headers['if-match']);
 
     const { fields, image } = await busboyMultipartParser({
       request,
@@ -61,6 +63,7 @@ class UpdateProductController {
       await this.updateProductUseCase.execute({
         actor,
         productId,
+        expectedVersion,
         changes,
         ...(image && {
           image: {

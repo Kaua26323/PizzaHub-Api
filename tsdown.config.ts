@@ -1,7 +1,11 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: ['src/main/server.ts'],
+  entry: {
+    server: 'src/main/server.ts',
+    migrate: 'src/main/scripts/migrate.ts',
+    'bootstrap-admin': 'src/main/scripts/bootstrap-admin.ts',
+  },
 
   outDir: 'dist',
 

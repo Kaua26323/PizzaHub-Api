@@ -1,9 +1,11 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { testPool } from '@tests/setup/postgres';
 import { env } from '@/infrastructure/config/env';
 import { createApplicationServer } from '@/main/server';
+import { makeAccessTokenProvider } from '@/main/dependencies/identity/make-access-token-provider';
 
 const password = 'StrongPassword123!';
 const csrf = { 'X-CSRF-Protection': '1' };
@@ -256,6 +258,7 @@ describe('Identity HTTP API with PostgreSQL', () => {
     expect(logout.text).toBe('');
     expect(String(logout.headers['set-cookie'])).toContain('pizzahub_refresh=;');
     expect(String(logout.headers['set-cookie'])).toContain('Max-Age=0');
+    await request(server).post('/auth/logout').set('Cookie', first).set(csrf).expect(204);
     expectInvalidRefresh(
       (
         await request(server)
@@ -362,6 +365,26 @@ describe('Identity HTTP API with PostgreSQL', () => {
     );
     expect(changedUser.rows[0]?.role).toBe('ADMIN');
 
+    await expect(makeAccessTokenProvider().verify(staffToken)).resolves.toMatchObject({
+      userId: staff.body.data.id,
+      role: 'STAFF',
+    });
+    const staleStaff = await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(401);
+    expect(staleStaff.body.error).toEqual({
+      code: 'INVALID_ACCESS_TOKEN',
+      message: 'Invalid access token.',
+    });
+
+    const promotedToken = (await login(server, 'member@example.com')).body.data
+      .accessToken as string;
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${promotedToken}`)
+      .expect(200);
+
     for (const cookie of staffCookies) {
       const response = await request(server)
         .post('/auth/refresh')
@@ -370,6 +393,62 @@ describe('Identity HTTP API with PostgreSQL', () => {
         .expect(401);
       expectInvalidRefresh(response.body);
     }
+  });
+
+  it('rejects a previously issued ADMIN token after demotion and applies STAFF rules to a new login', async () => {
+    const server = createApplicationServer();
+    const actor = await register(server, 'role-actor@example.com');
+    const target = await register(server, 'role-target@example.com');
+    await testPool.query('UPDATE users SET role = $1 WHERE id = ANY($2::uuid[])', [
+      'ADMIN',
+      [actor.body.data.id, target.body.data.id],
+    ]);
+
+    const actorToken = (await login(server, 'role-actor@example.com')).body.data
+      .accessToken as string;
+    const oldTargetToken = (await login(server, 'role-target@example.com')).body.data
+      .accessToken as string;
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${oldTargetToken}`)
+      .expect(200);
+
+    await request(server)
+      .patch(`/users/${target.body.data.id}/role`)
+      .set('Authorization', `Bearer ${actorToken}`)
+      .send({ role: 'STAFF' })
+      .expect(204);
+
+    await expect(makeAccessTokenProvider().verify(oldTargetToken)).resolves.toMatchObject(
+      {
+        userId: target.body.data.id,
+        role: 'ADMIN',
+      },
+    );
+    const staleAdmin = await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${oldTargetToken}`)
+      .expect(401);
+    expect(staleAdmin.body.error).toEqual({
+      code: 'INVALID_ACCESS_TOKEN',
+      message: 'Invalid access token.',
+    });
+
+    const newTargetToken = (await login(server, 'role-target@example.com')).body.data
+      .accessToken as string;
+    await expect(makeAccessTokenProvider().verify(newTargetToken)).resolves.toMatchObject(
+      {
+        role: 'STAFF',
+      },
+    );
+    await request(server)
+      .get('/users/me')
+      .set('Authorization', `Bearer ${newTargetToken}`)
+      .expect(200);
+    await request(server)
+      .get('/users')
+      .set('Authorization', `Bearer ${newTargetToken}`)
+      .expect(403);
   });
 
   it('should revoke all own refresh sessions after logout-all', async () => {
@@ -396,5 +475,35 @@ describe('Identity HTTP API with PostgreSQL', () => {
     }
 
     await request(server).post('/auth/logout-all').expect(401);
+  });
+
+  it('should return 404 when an administrator changes a missing users role', async () => {
+    const server = createApplicationServer();
+    const admin = await register(server, 'missing-role-admin@example.com');
+    await testPool.query('UPDATE users SET role = $1 WHERE id = $2', [
+      'ADMIN',
+      admin.body.data.id,
+    ]);
+    const token = (await login(server, 'missing-role-admin@example.com')).body.data
+      .accessToken as string;
+
+    const response = await request(server)
+      .patch(`/users/${randomUUID()}/role`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ role: 'STAFF' })
+      .expect(404);
+    expect(response.body.error.code).toBe('USER_NOT_FOUND');
+  });
+
+  it('should return 401 when an access token refers to a missing profile', async () => {
+    const token = await makeAccessTokenProvider().issue({
+      userId: randomUUID(),
+      role: 'STAFF',
+    });
+    const response = await request(createApplicationServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(response.body.error.code).toBe('INVALID_ACCESS_TOKEN');
   });
 });

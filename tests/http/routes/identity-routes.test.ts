@@ -48,6 +48,15 @@ function createRoutes() {
 
   const dependencies: IdentityRoutesDependencies = {
     accessTokenProvider,
+    usersRepository: {
+      findAuthorizationById: vi.fn(async (userId: string) =>
+        userId === adminId
+          ? { id: adminId, role: 'ADMIN' as const }
+          : userId === staffId
+            ? { id: staffId, role: 'STAFF' as const }
+            : null,
+      ),
+    },
     allowedOrigins: env.WEB_ORIGIN,
     listUsersController: { handler: handler('listUsers') },
     getOwnProfileController: { handler: handler('profile') },
@@ -72,7 +81,7 @@ describe('registerIdentityRoutes', () => {
     ['/auth/refresh', 'refresh'],
     ['/auth/logout', 'logout'],
   ])('should route POST %s without requiring an access token', async (path, expected) => {
-    const { calls, server } = createRoutes();
+    const { calls, server, dependencies } = createRoutes();
 
     if (path === '/auth/refresh' || path === '/auth/logout') {
       await request(server)
@@ -85,6 +94,26 @@ describe('registerIdentityRoutes', () => {
     }
 
     expect(calls).toEqual([expected]);
+    expect(dependencies.usersRepository.findAuthorizationById).not.toHaveBeenCalled();
+  });
+
+  it('returns the standard 500 response when authorization-state lookup fails', async () => {
+    const { calls, server, dependencies } = createRoutes();
+    vi.mocked(dependencies.usersRepository.findAuthorizationById).mockRejectedValueOnce(
+      new Error('Database unavailable'),
+    );
+
+    const response = await request(server)
+      .get('/users')
+      .set('Authorization', 'Bearer admin-token')
+      .expect(500);
+
+    expect(response.body).toEqual({
+      success: false,
+      data: null,
+      error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' },
+    });
+    expect(calls).toEqual([]);
   });
 
   it.each([

@@ -61,6 +61,7 @@ describe('product image compensation through HTTP', () => {
       const response = await api()
         .patch(`/products/${product.id}`)
         .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
         .attach('image', png, 'new.png')
         .expect(500);
       expectError(response, 'INTERNAL_ERROR');
@@ -95,6 +96,7 @@ describe('product image compensation through HTTP', () => {
       const response = await api()
         .patch(`/products/${product.id}`)
         .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
         .attach('image', png, 'new.png')
         .expect(500);
       expectError(response, 'INTERNAL_ERROR');

@@ -14,18 +14,24 @@
     "lint": "eslint .",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "migrate": "dotenv -e .env.development -- tsx scripts/migrate.ts",
-    "migrate:test": "dotenv -e .env.test -- tsx scripts/migrate.ts",
+    "migrate": "dotenv -e .env.development -- tsx src/main/scripts/migrate.ts",
+    "migrate:test": "dotenv -e .env.test -- tsx src/main/scripts/migrate.ts",
+    "migrate:prod": "node --enable-source-maps dist/migrate.js",
+    "migrate:performance": "dotenv -e .env.performance -- tsx tests/performance/migrate.ts",
     "test:smoke": "dotenv -e .env.test -- vitest run --project smoke",
     "verify:foundation": "npm run typecheck && npm run build && npm run test:smoke",
     "test": "dotenv -e .env.test -- vitest run --bail 1",
     "test:watch": "dotenv -e .env.test -- vitest --bail 1",
     "test:unit": "dotenv -e .env.test -- vitest run --project unit",
     "test:http": "dotenv -e .env.test -- vitest run  --project http",
+    "test:coverage": "dotenv -e .env.test -- vitest run --coverage",
     "docker:dev": "docker compose -f docker-compose.yml --env-file .env.development up -d --wait database",
     "docker:test": "docker compose -f docker-compose.test.yml --env-file .env.test up -d --wait database_test",
     "test:integration": "dotenv -e .env.test -- vitest run --project integration",
-    "bootstrap:admin": "dotenv -e .env.development -- tsx src/main/scripts/bootstrap-admin.ts"
+    "seed:performance": "dotenv -e .env.performance -- tsx tests/performance/setup.ts",
+    "test:performance": "dotenv -e .env.performance -- tsx tests/performance/benchmark.ts",
+    "bootstrap:admin": "dotenv -e .env.development -- tsx src/main/scripts/bootstrap-admin.ts",
+    "bootstrap:admin:prod": "node --enable-source-maps dist/bootstrap-admin.js"
   },
   "keywords": [],
   "author": "Kauã Souza",
@@ -33,11 +39,14 @@
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/autocannon": "^7.12.7",
     "@types/bcrypt": "^6.0.0",
     "@types/busboy": "^1.5.5",
     "@types/node": "^26.1.1",
     "@types/pg": "^8.20.0",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^4.1.10",
+    "autocannon": "^9.0.0",
     "dotenv-cli": "^11.0.0",
     "eslint": "^10.8.0",
     "prettier": "^3.9.6",
@@ -53,6 +62,6 @@
     "busboy": "^1.6.0",
     "jose": "^6.2.12",
     "pg": "^8.22.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   }
 }

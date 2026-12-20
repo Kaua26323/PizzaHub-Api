@@ -1,5 +1,6 @@
 import type { Router } from './router';
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
+import type { UsersRepository } from '@/application/repositories/users-repository';
 import type { HttpRequestHandler } from '@/presentation/http/server/create-http-server';
 
 import { authenticate } from '@/presentation/http/middlewares/authenticate';
@@ -10,6 +11,7 @@ type Controller = { handler: HttpRequestHandler };
 
 export type ProductRoutesDependencies = {
   accessTokenProvider: AccessTokenProvider;
+  usersRepository: Pick<UsersRepository, 'findAuthorizationById'>;
   listProductsController: Controller;
   createProductController: Controller;
   updateProductController: Controller;
@@ -21,7 +23,10 @@ export function registerProductRoutes(
   router: Router,
   dependencies: ProductRoutesDependencies,
 ): void {
-  const requireAuthentication = authenticate(dependencies.accessTokenProvider);
+  const requireAuthentication = authenticate(
+    dependencies.accessTokenProvider,
+    dependencies.usersRepository,
+  );
   const requireAdmin = authorizeRole(['ADMIN']);
 
   router.get(

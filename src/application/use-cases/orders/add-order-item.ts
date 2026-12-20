@@ -40,11 +40,13 @@ class AddOrderItemUseCase {
       );
     }
 
-    const product = await this.productsRepository.findById(productId);
+    const current = await this.productsRepository.findById(productId);
 
-    if (!product) {
+    if (!current) {
       throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
     }
+
+    const { product } = current;
 
     if (!product.isActive) {
       throw new ConflictError(

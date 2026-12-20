@@ -45,6 +45,15 @@ function makeServer() {
 
   registerCategoriesRoutes(router, {
     accessTokenProvider,
+    usersRepository: {
+      findAuthorizationById: vi.fn(async (userId: string) =>
+        userId === adminId
+          ? { id: adminId, role: 'ADMIN' as const }
+          : userId === staffId
+            ? { id: staffId, role: 'STAFF' as const }
+            : null,
+      ),
+    },
     listCategoriesController: { handler: handler('list') },
     createCategoryController: { handler: handler('create') },
     updateCategoryController: { handler: handler('update') },

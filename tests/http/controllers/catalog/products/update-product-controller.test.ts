@@ -49,6 +49,7 @@ describe('UpdateProductController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .field('name', '  Updated Pizza  ')
       .attach('image', png, 'replacement.png')
       .expect(204);
@@ -56,6 +57,7 @@ describe('UpdateProductController', () => {
     expect(execute).toHaveBeenCalledExactlyOnceWith({
       actor: adminActor,
       productId,
+      expectedVersion: 1,
       changes: { name: 'Updated Pizza' },
       image: {
         key: expect.stringMatching(/^[\w-]+\.png$/),
@@ -73,12 +75,14 @@ describe('UpdateProductController', () => {
 
     await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .field('description', '  Updated description  ')
       .expect(204);
 
     expect(execute).toHaveBeenCalledExactlyOnceWith({
       actor: adminActor,
       productId,
+      expectedVersion: 1,
       changes: { description: 'Updated description' },
     });
     expect(await readdir(temporaryFilePath)).toEqual([]);
@@ -89,12 +93,14 @@ describe('UpdateProductController', () => {
 
     await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .attach('image', png, 'image-only.png')
       .expect(204);
 
     expect(execute).toHaveBeenCalledExactlyOnceWith({
       actor: adminActor,
       productId,
+      expectedVersion: 1,
       changes: {},
       image: {
         key: expect.stringMatching(/^[\w-]+\.png$/),
@@ -110,6 +116,7 @@ describe('UpdateProductController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .set('Content-Type', 'multipart/form-data; boundary=empty')
       .send('--empty--\r\n')
       .expect(400);
@@ -124,6 +131,7 @@ describe('UpdateProductController', () => {
 
     const response = await request(server)
       .patch('/products/not-a-uuid')
+      .set('If-Match', '"product-v1"')
       .field('name', 'Pizza')
       .expect(400);
 
@@ -137,6 +145,7 @@ describe('UpdateProductController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .field('name', 'P'.repeat(81))
       .attach('image', png, 'pizza.png')
       .expect(400);
@@ -152,6 +161,7 @@ describe('UpdateProductController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}`)
+      .set('If-Match', '"product-v1"')
       .attach('image', png, 'pizza.png')
       .expect(404);
 
@@ -163,7 +173,10 @@ describe('UpdateProductController', () => {
   it('should reject an unauthenticated request before parsing multipart input', async () => {
     const { execute, server, temporaryFilePath } = await makeServer(false);
 
-    const response = await request(server).patch(`/products/${productId}`).expect(401);
+    const response = await request(server)
+      .patch(`/products/${productId}`)
+      .expect(401)
+      .set('If-Match', '"product-v1"');
 
     expect(response.body.error.code).toBe('AUTHENTICATION_REQUIRED');
     expect(execute).not.toHaveBeenCalled();

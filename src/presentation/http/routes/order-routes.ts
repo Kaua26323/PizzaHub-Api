@@ -1,5 +1,6 @@
 import type { Router } from './router';
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
+import type { UsersRepository } from '@/application/repositories/users-repository';
 import type { HttpRequestHandler } from '@/presentation/http/server/create-http-server';
 
 import { authenticate } from '@/presentation/http/middlewares/authenticate';
@@ -9,6 +10,7 @@ type Controller = { handler: HttpRequestHandler };
 
 export type OrderRoutesDependencies = {
   accessTokenProvider: AccessTokenProvider;
+  usersRepository: Pick<UsersRepository, 'findAuthorizationById'>;
   getOrderController: Controller;
   listOrdersController: Controller;
   createOrderController: Controller;
@@ -24,7 +26,10 @@ export function registerOrderRoutes(
   router: Router,
   dependencies: OrderRoutesDependencies,
 ): void {
-  const requireAuthentication = authenticate(dependencies.accessTokenProvider);
+  const requireAuthentication = authenticate(
+    dependencies.accessTokenProvider,
+    dependencies.usersRepository,
+  );
 
   router.post(
     '/orders',

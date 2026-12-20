@@ -15,6 +15,7 @@ import {
 
 const product: ListedProduct = {
   id: productId,
+  version: 1,
   name: 'Pepperoni',
   description: 'Pizza with pepperoni',
   price: '45.90',
@@ -60,6 +61,7 @@ describe('ListProductsController', () => {
           description: product.description,
           price: product.price,
           imageUrl: `/images/products/${product.imageKey}`,
+          etag: '"product-v1"',
           imageMimeType: product.imageMimeType,
           imageSize: product.imageSize,
           categoryId: product.categoryId,

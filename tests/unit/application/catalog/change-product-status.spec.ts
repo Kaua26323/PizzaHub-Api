@@ -51,6 +51,26 @@ function makeProduct(overrides: Partial<ProductProps> = {}): Product {
 }
 
 describe('ChangeProductStatusUseCase', () => {
+  it('rejects a stale status request even when it matches the current status', async () => {
+    const { sut, productsRepository } = makeSut();
+    await productsRepository.create(makeProduct());
+    const current = (await productsRepository.findById('product-id'))!.product;
+    current.changePrice('50.00');
+    await productsRepository.update(current, 1);
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId: 'product-id',
+        isActive: true,
+        expectedVersion: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'PRODUCT_CONFLICT' });
+    expect(await productsRepository.findById('product-id')).toMatchObject({
+      version: 2,
+    });
+  });
+
   it('should allow an ADMIN to deactivate an active product', async () => {
     const { sut, productsRepository } = makeSut();
 
@@ -63,12 +83,13 @@ describe('ChangeProductStatusUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: false,
     });
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.isActive).toBe(false);
+    expect(product?.product.isActive).toBe(false);
   });
 
   it('should allow an ADMIN to activate an inactive product', async () => {
@@ -83,12 +104,13 @@ describe('ChangeProductStatusUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: true,
     });
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.isActive).toBe(true);
+    expect(product?.product.isActive).toBe(true);
   });
 
   it('should preserve the other product data when changing status', async () => {
@@ -99,12 +121,13 @@ describe('ChangeProductStatusUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: false,
     });
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product).toMatchObject({
+    expect(product?.product).toMatchObject({
       id: 'product-id',
       name: 'Margherita',
       description: 'Tomato sauce, mozzarella and basil.',
@@ -128,6 +151,7 @@ describe('ChangeProductStatusUseCase', () => {
         role: 'STAFF',
       }),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: false,
     });
 
@@ -135,7 +159,7 @@ describe('ChangeProductStatusUseCase', () => {
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.isActive).toBe(true);
+    expect(product?.product.isActive).toBe(true);
   });
 
   it('should reject status changes when the product does not exist', async () => {
@@ -144,6 +168,7 @@ describe('ChangeProductStatusUseCase', () => {
     const execution = sut.execute({
       actor: makeActor(),
       productId: 'missing-product-id',
+      expectedVersion: 1,
       isActive: false,
     });
 
@@ -153,7 +178,7 @@ describe('ChangeProductStatusUseCase', () => {
     expect(productsRepository.products).toHaveLength(0);
   });
 
-  it('should not persist when the product already has the requested active status', async () => {
+  it('should consume the version when the product already has the requested active status', async () => {
     const { sut, productsRepository } = makeSut();
 
     await productsRepository.create(
@@ -167,17 +192,19 @@ describe('ChangeProductStatusUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: true,
     });
 
-    expect(updateSpy).not.toHaveBeenCalled();
+    expect(updateSpy).toHaveBeenCalledOnce();
+    expect((await productsRepository.findById('product-id'))?.version).toBe(2);
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.isActive).toBe(true);
+    expect(product?.product.isActive).toBe(true);
   });
 
-  it('should not persist when the product already has the requested inactive status', async () => {
+  it('should consume the version when the product already has the requested inactive status', async () => {
     const { sut, productsRepository } = makeSut();
 
     await productsRepository.create(
@@ -191,13 +218,15 @@ describe('ChangeProductStatusUseCase', () => {
     await sut.execute({
       actor: makeActor(),
       productId: 'product-id',
+      expectedVersion: 1,
       isActive: false,
     });
 
-    expect(updateSpy).not.toHaveBeenCalled();
+    expect(updateSpy).toHaveBeenCalledOnce();
+    expect((await productsRepository.findById('product-id'))?.version).toBe(2);
 
     const product = await productsRepository.findById('product-id');
 
-    expect(product?.isActive).toBe(false);
+    expect(product?.product.isActive).toBe(false);
   });
 });

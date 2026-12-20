@@ -1,6 +1,7 @@
 import { sendNoContent } from '@/presentation/http/responses/send-no-content';
 import { getRequestContext } from '@/presentation/http/request/request-context';
 import { AuthenticationError } from '@/application/errors/authentication-error';
+import { parseProductIfMatch } from '@/presentation/http/validation/catalog/product-if-match';
 
 import { jsonBodyParser } from '@/presentation/http/parsers/json-body-parser';
 import type { JsonBodyParserOptions } from '@/presentation/http/parsers/json-body-parser';
@@ -30,6 +31,7 @@ class ChangeProductStatusController {
     }
 
     const { productId } = productIdParamsSchema.parse(params);
+    const expectedVersion = parseProductIfMatch(request.headers['if-match']);
 
     const body = await jsonBodyParser({ request, ...this.jsonBodyParserOptions });
 
@@ -39,6 +41,7 @@ class ChangeProductStatusController {
       actor,
       isActive: parsedBody.isActive,
       productId,
+      expectedVersion,
     });
 
     sendNoContent(response);

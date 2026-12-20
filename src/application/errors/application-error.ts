@@ -17,10 +17,12 @@ export type NotFoundErrorCode =
   | 'ORDER_ITEM_NOT_FOUND';
 
 export type ConflictErrorCode =
+  | 'ADMIN_ALREADY_EXISTS'
   | 'EMAIL_ALREADY_EXISTS'
   | 'CATEGORY_NAME_ALREADY_EXISTS'
   | 'CATEGORY_NOT_EMPTY'
   | 'PRODUCT_HAS_ORDER_HISTORY'
+  | 'PRODUCT_CONFLICT'
   | 'ORDER_STATE_CONFLICT';
 
 export type ApplicationErrorCode =

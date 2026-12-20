@@ -15,6 +15,7 @@ const secondCategoryId = '550e8400-e29b-41d4-a716-446655440002';
 
 type ProductRow = {
   id: string;
+  version: number;
   name: string;
   description: string;
   price: string;
@@ -100,6 +101,7 @@ async function findProductRowById(id: string): Promise<ProductRow | null> {
     `
       SELECT
         id,
+        version,
         name,
         description,
         price,
@@ -203,6 +205,7 @@ describe('PostgresProductsRepository', () => {
 
       expect(await findProductRowById(product.id)).toEqual({
         id: product.id,
+        version: 1,
         name: product.name,
         description: product.description,
         price: product.price,
@@ -235,7 +238,7 @@ describe('PostgresProductsRepository', () => {
   });
 
   describe('findById', () => {
-    it('should return a Product when the product exists', async () => {
+    it('should return a versioned Product when the product exists', async () => {
       const sut = makeSut();
       const product = makeProduct();
 
@@ -244,8 +247,9 @@ describe('PostgresProductsRepository', () => {
 
       const result = await sut.findById(product.id);
 
-      expect(result).toBeInstanceOf(Product);
-      expect(result?.id).toBe(product.id);
+      expect(result?.product).toBeInstanceOf(Product);
+      expect(result?.product.id).toBe(product.id);
+      expect(result?.version).toBe(1);
     });
 
     it('should map every database column to Product', async () => {
@@ -263,7 +267,8 @@ describe('PostgresProductsRepository', () => {
 
       expect(result).not.toBeNull();
 
-      expectProductFields(result!, product);
+      expectProductFields(result!.product, product);
+      expect(result!.version).toBe(1);
     });
 
     it('should return null when the product does not exist', async () => {
@@ -295,7 +300,7 @@ describe('PostgresProductsRepository', () => {
 
       expect(result).toHaveLength(2);
 
-      expect(result.map((product) => product.id)).toEqual(
+      expect(result.map(({ product }) => product.id)).toEqual(
         expect.arrayContaining([first.id, second.id]),
       );
     });
@@ -323,7 +328,7 @@ describe('PostgresProductsRepository', () => {
         categoryId: firstCategoryId,
       });
 
-      expect(result.map((product) => product.id)).toEqual([first.id]);
+      expect(result.map(({ product }) => product.id)).toEqual([first.id]);
     });
 
     it('should return an empty array when there are no products', async () => {
@@ -350,13 +355,13 @@ describe('PostgresProductsRepository', () => {
 
       const result = await sut.listAll();
 
-      expect(result.map((product) => product.id)).toEqual([earlier.id, later.id]);
+      expect(result.map(({ product }) => product.id)).toEqual([earlier.id, later.id]);
 
       const filtered = await sut.listAll({
         categoryId: firstCategoryId,
       });
 
-      expect(filtered.map((product) => product.id)).toEqual([earlier.id, later.id]);
+      expect(filtered.map(({ product }) => product.id)).toEqual([earlier.id, later.id]);
     });
 
     it('should map listed rows to Product instances', async () => {
@@ -374,7 +379,7 @@ describe('PostgresProductsRepository', () => {
 
       expect(result).toHaveLength(1);
 
-      expectProductFields(result[0]!, product);
+      expectProductFields(result[0]!.product, product);
     });
   });
 
@@ -415,6 +420,45 @@ describe('PostgresProductsRepository', () => {
   });
 
   describe('update', () => {
+    it.each([
+      [
+        'different fields',
+        makeProduct({ name: 'Renamed' }),
+        makeProduct({ price: '55.00' }),
+      ],
+      ['same field', makeProduct({ name: 'First' }), makeProduct({ name: 'Second' })],
+    ])(
+      'allows only one concurrent update of %s from version 1',
+      async (_case, first, second) => {
+        const sut = makeSut();
+        await insertCategory();
+        await insertProduct(makeProduct());
+
+        const results = await Promise.all([sut.update(first, 1), sut.update(second, 1)]);
+        expect(results).toContain(2);
+        expect(results).toContain(null);
+
+        const current = await sut.findById(first.id);
+        expect(current?.version).toBe(2);
+        expect(current?.product.name).toBe(results[0] === 2 ? first.name : second.name);
+        expect(current?.product.price).toBe(
+          results[0] === 2 ? first.price : second.price,
+        );
+      },
+    );
+
+    it('reports a stale version and a missing row without changing another record', async () => {
+      const sut = makeSut();
+      const product = makeProduct();
+      await insertCategory();
+      await insertProduct(product);
+
+      expect(await sut.update(makeProduct({ name: 'Stale write' }), 2)).toBeNull();
+      expect((await findProductRowById(product.id))?.name).toBe(product.name);
+      expect(await sut.update(makeProduct({ id: missingProductId }), 1)).toBeNull();
+      expect((await findProductRowById(product.id))?.image_key).toBe(product.imageKey);
+    });
+
     it('should update every mutable product field', async () => {
       const sut = makeSut();
 
@@ -445,7 +489,7 @@ describe('PostgresProductsRepository', () => {
 
       await insertProduct(other);
 
-      await sut.update(changed);
+      expect(await sut.update(changed, 1)).toBe(2);
 
       const row = await findProductRowById(product.id);
 
@@ -478,6 +522,7 @@ describe('PostgresProductsRepository', () => {
           isActive: false,
           updatedAt: laterDate,
         }),
+        1,
       );
 
       expect((await findProductRowById(product.id))?.is_active).toBe(false);
@@ -494,6 +539,7 @@ describe('PostgresProductsRepository', () => {
         makeProduct({
           updatedAt: laterDate,
         }),
+        1,
       );
 
       expect((await findProductRowById(product.id))?.updated_at).toStrictEqual(laterDate);
@@ -511,6 +557,7 @@ describe('PostgresProductsRepository', () => {
           createdAt: laterDate,
           updatedAt: laterDate,
         }),
+        1,
       );
 
       const row = await findProductRowById(product.id);
@@ -534,6 +581,7 @@ describe('PostgresProductsRepository', () => {
           price: '49.90',
           updatedAt: laterDate,
         }),
+        1,
       );
 
       const row = await findProductRowById(product.id);
@@ -544,6 +592,16 @@ describe('PostgresProductsRepository', () => {
   });
 
   describe('delete', () => {
+    it('does not delete a product when its version has changed', async () => {
+      const sut = makeSut();
+      const product = makeProduct();
+      await insertCategory();
+      await insertProduct(product);
+
+      expect(await sut.delete(product.id, 2)).toBe(false);
+      expect((await findProductRowById(product.id))?.image_key).toBe(product.imageKey);
+    });
+
     it('should delete only the product with the specified id', async () => {
       const sut = makeSut();
 
@@ -560,14 +618,14 @@ describe('PostgresProductsRepository', () => {
       await insertProduct(product);
       await insertProduct(other);
 
-      await sut.delete(product.id);
+      expect(await sut.delete(product.id, 1)).toBe(true);
 
       expect(await findProductRowById(product.id)).toBeNull();
       expect(await findProductRowById(other.id)).not.toBeNull();
     });
 
-    it('should not throw when the product does not exist', async () => {
-      await expect(makeSut().delete(missingProductId)).resolves.toBeUndefined();
+    it('should report zero affected rows when the product does not exist', async () => {
+      await expect(makeSut().delete(missingProductId, 1)).resolves.toBe(false);
     });
 
     it('should retain a product referenced by historical order items', async () => {
@@ -578,7 +636,9 @@ describe('PostgresProductsRepository', () => {
       await insertProduct(product);
       await insertOrderItem(product);
 
-      await expect(sut.delete(product.id)).rejects.toMatchObject({ code: '23503' });
+      await expect(sut.delete(product.id, 1)).rejects.toMatchObject({
+        code: '23503',
+      });
 
       expect(await findProductRowById(product.id)).not.toBeNull();
 

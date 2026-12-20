@@ -10,6 +10,11 @@ import { NodeIdGenerator } from '@/infrastructure/identifiers/node-id-generator'
 import { BcryptPasswordHasher } from '@/infrastructure/cryptography/bcrypt-password-hasher';
 import { PostgresUsersRepository } from '@/infrastructure/database/postgres/repositories/postgres-users-repository';
 
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error('Error: Administrator bootstrap requires an interactive terminal.');
+  process.exit(1);
+}
+
 const systemClock = new SystemClock();
 const idGenerator = new NodeIdGenerator();
 const passwordHasher = new BcryptPasswordHasher(12);
@@ -71,10 +76,12 @@ try {
   console.log('Administrator created successfully.');
   process.exitCode = 0;
 } catch (err) {
+  console.error('='.repeat(28));
+
   if (err instanceof ApplicationError) {
-    console.log(err.message);
+    console.error(`Error: ${err.message}`);
   } else {
-    console.log('Failed to create administrator.');
+    console.error('Error: Failed to create administrator.');
   }
 
   process.exitCode = 1;

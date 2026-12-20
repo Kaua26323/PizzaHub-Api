@@ -38,12 +38,14 @@ describe('ChangeProductStatusController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}/status`)
+      .set('If-Match', '"product-v1"')
       .send({ isActive })
       .expect(204);
 
     expect(execute).toHaveBeenCalledExactlyOnceWith({
       actor: adminActor,
       productId,
+      expectedVersion: 1,
       isActive,
     });
 
@@ -56,6 +58,7 @@ describe('ChangeProductStatusController', () => {
 
     const response = await request(server)
       .patch('/products/not-a-uuid/status')
+      .set('If-Match', '"product-v1"')
       .send({ isActive: true })
       .expect(400);
 
@@ -84,6 +87,7 @@ describe('ChangeProductStatusController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}/status`)
+      .set('If-Match', '"product-v1"')
       .send(body)
       .expect(400);
 
@@ -105,6 +109,7 @@ describe('ChangeProductStatusController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}/status`)
+      .set('If-Match', '"product-v1"')
       .set('Content-Type', 'application/json')
       .send('')
       .expect(400);
@@ -127,6 +132,7 @@ describe('ChangeProductStatusController', () => {
 
       const response = await request(server)
         .patch(`/products/${productId}/status`)
+        .set('If-Match', '"product-v1"')
         .set('Content-Type', contentType)
         .send(body)
         .expect(status);
@@ -145,6 +151,7 @@ describe('ChangeProductStatusController', () => {
 
     const response = await request(server)
       .patch(`/products/${productId}/status`)
+      .set('If-Match', '"product-v1"')
       .send({ isActive: true })
       .expect(401);
 
@@ -167,6 +174,7 @@ describe('ChangeProductStatusController', () => {
 
       const response = await request(server)
         .patch(`/products/${productId}/status`)
+        .set('If-Match', '"product-v1"')
         .send({ isActive: true })
         .expect(status);
 
@@ -178,6 +186,7 @@ describe('ChangeProductStatusController', () => {
       expect(execute).toHaveBeenCalledExactlyOnceWith({
         actor: adminActor,
         productId,
+        expectedVersion: 1,
         isActive: true,
       });
     },

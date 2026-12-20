@@ -9,6 +9,7 @@ import type { ProductsRepository } from '@/application/repositories/products-rep
 export type DeleteProductDTO = {
   actor: AuthenticatedActor;
   productId: string;
+  expectedVersion: number;
 };
 
 class DeleteProductUseCase {
@@ -17,16 +18,22 @@ class DeleteProductUseCase {
     private readonly productsRepository: ProductsRepository,
   ) {}
 
-  async execute({ actor, productId }: DeleteProductDTO): Promise<void> {
+  async execute({ actor, productId, expectedVersion }: DeleteProductDTO): Promise<void> {
     if (actor.role !== 'ADMIN') {
       throw new AuthorizationError('FORBIDDEN');
     }
 
-    const product = await this.productsRepository.findById(productId);
+    const current = await this.productsRepository.findById(productId);
 
-    if (!product) {
+    if (!current) {
       throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
     }
+
+    if (current.version !== expectedVersion) {
+      throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during deletion.');
+    }
+
+    const product = current.product;
 
     const orderHistory = await this.productsRepository.hasOrderHistory(productId);
 
@@ -37,7 +44,15 @@ class DeleteProductUseCase {
       );
     }
 
-    await this.productsRepository.delete(productId);
+    const deleted = await this.productsRepository.delete(productId, expectedVersion);
+
+    if (!deleted) {
+      if (!(await this.productsRepository.findById(productId))) {
+        throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
+      }
+
+      throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during deletion.');
+    }
 
     await this.imageStorage.delete(product.imageKey);
   }

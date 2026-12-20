@@ -241,8 +241,32 @@ PRODUCT_HAS_ORDER_HISTORY
 ORDER_STATE_CONFLICT
 ```
 
-Concurrency conflicts use the same stable business-state response as other
+Order workflow conflicts use the same stable business-state response as other
 invalid state transitions. Internal locking details are not exposed.
+
+### 412 Precondition Failed
+
+Product PATCH, status PATCH, and DELETE return `PRODUCT_CONFLICT` when the product still exists but its version differs from the client's `If-Match` value.
+
+### 428 Precondition Required
+
+Product PATCH, status PATCH, and DELETE require `If-Match`; omission returns `PRECONDITION_REQUIRED`.
+
+`GET /products` includes a reusable strong `ETag` string in each product's `etag` property (for example, `"product-v1"`).
+
+To mutate a product, the client must send the `ETag` received from the product representation it originally read:
+
+`If-Match: "product-v1"`
+
+This also applies to multipart image updates.
+
+Weak, wildcard, multiple, non-positive, fractional, and malformed tags return `HTTP 400` with `VALIDATION_ERROR`.
+
+Successful mutations return `HTTP 204`. Clients can fetch the product list again to obtain the updated ETag.
+
+A status request that already matches the current state still consumes the current version.
+
+Browser preflight responses allow `If-Match` alongside authorization and `content-type` headers.
 
 ### 413 Payload Too Large
 

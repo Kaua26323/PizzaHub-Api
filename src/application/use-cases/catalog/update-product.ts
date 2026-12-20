@@ -1,6 +1,8 @@
-import type { AuthenticatedActor } from '@/application/authenticated-actor';
+import { ConflictError } from '@/application/errors/conflict-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
+
+import type { AuthenticatedActor } from '@/application/authenticated-actor';
 import type { ProductsRepository } from '@/application/repositories/products-repository';
 import type { CategoriesRepository } from '@/application/repositories/categories-repository';
 import type {
@@ -12,6 +14,7 @@ import type {
 export type UpdateProductDTO = {
   actor: AuthenticatedActor;
   productId: string;
+  expectedVersion: number;
   changes: {
     categoryId?: string;
     name?: string;
@@ -29,7 +32,13 @@ class UpdateProductUseCase {
     private readonly categoriesRepository: CategoriesRepository,
   ) {}
 
-  async execute({ actor, productId, changes, image }: UpdateProductDTO): Promise<void> {
+  async execute({
+    actor,
+    productId,
+    expectedVersion,
+    changes,
+    image,
+  }: UpdateProductDTO): Promise<void> {
     let storedImage: StoredImage | null = null;
     let oldImageKey: string | null = null;
 
@@ -38,11 +47,17 @@ class UpdateProductUseCase {
         throw new AuthorizationError('FORBIDDEN');
       }
 
-      const productToUpdate = await this.productsRepository.findById(productId);
+      const current = await this.productsRepository.findById(productId);
 
-      if (!productToUpdate) {
+      if (!current) {
         throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
       }
+
+      if (current.version !== expectedVersion) {
+        throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during update.');
+      }
+
+      const productToUpdate = current.product;
 
       if (changes.categoryId !== undefined) {
         const category = await this.categoriesRepository.findById(changes.categoryId);
@@ -78,7 +93,18 @@ class UpdateProductUseCase {
         );
       }
 
-      await this.productsRepository.update(productToUpdate);
+      const updated = await this.productsRepository.update(
+        productToUpdate,
+        expectedVersion,
+      );
+
+      if (updated === null) {
+        if (!(await this.productsRepository.findById(productId))) {
+          throw new ResourceNotFoundError('PRODUCT_NOT_FOUND', 'Product not found.');
+        }
+
+        throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during update.');
+      }
     } catch (error) {
       if (image) {
         await this.imageStorage.delete(storedImage?.key ?? image.key);

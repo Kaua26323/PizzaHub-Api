@@ -45,6 +45,15 @@ function makeServer() {
 
   registerProductRoutes(router, {
     accessTokenProvider,
+    usersRepository: {
+      findAuthorizationById: vi.fn(async (userId: string) =>
+        userId === adminId
+          ? { id: adminId, role: 'ADMIN' as const }
+          : userId === staffId
+            ? { id: staffId, role: 'STAFF' as const }
+            : null,
+      ),
+    },
     listProductsController: { handler: handler('list') },
     createProductController: { handler: handler('create') },
     updateProductController: { handler: handler('update') },

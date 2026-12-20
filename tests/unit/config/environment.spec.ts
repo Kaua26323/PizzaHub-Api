@@ -52,13 +52,13 @@ describe('Environments (Unit)', () => {
       ...validEnv,
       PORT: '8000',
       MAX_UPLOAD_SIZE: '2000',
-      ACCESS_TOKEN_TTL_SECONDS: '1000',
+      ACCESS_TOKEN_TTL_SECONDS: '900',
       REFRESH_TOKEN_TTL_SECONDS: '5000',
     });
 
     expect(result.PORT).toBe(8000);
     expect(result.MAX_UPLOAD_SIZE).toBe(2000);
-    expect(result.ACCESS_TOKEN_TTL_SECONDS).toBe(1000);
+    expect(result.ACCESS_TOKEN_TTL_SECONDS).toBe(900);
     expect(result.REFRESH_TOKEN_TTL_SECONDS).toBe(5000);
   });
 
@@ -143,6 +143,18 @@ describe('Environments (Unit)', () => {
       description: 'access-token TTL is zero',
       override: {
         ACCESS_TOKEN_TTL_SECONDS: '0',
+      },
+    },
+    {
+      description: 'access-token TTL exceeds 15 minutes',
+      override: {
+        ACCESS_TOKEN_TTL_SECONDS: '901',
+      },
+    },
+    {
+      description: 'refresh-token TTL exceeds 7 days',
+      override: {
+        REFRESH_TOKEN_TTL_SECONDS: '604801',
       },
     },
     {

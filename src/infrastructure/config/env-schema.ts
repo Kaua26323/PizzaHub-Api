@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { databaseEnvSchema } from './database-env-schema';
 
 const envSchema = z.object({
+  ...databaseEnvSchema.shape,
+
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 
@@ -8,15 +11,22 @@ const envSchema = z.object({
     protocol: /^https?$/,
     error: 'WEB_ORIGIN must be a valid HTTP/HTTPS URL',
   }),
-  DATABASE_URL: z.url({
-    protocol: /^postgres(?:ql)?$/,
-    error: 'DATABASE_URL must be a valid PostgreSQL URL',
-  }),
 
   JWT_ISSUER: z.string().trim().min(1, 'JWT_ISSUER is required'),
   JWT_AUDIENCE: z.string().trim().min(1, 'JWT_AUDIENCE is required'),
-  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
-  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(604800),
+
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(900, 'ACCESS_TOKEN_TTL_SECONDS cannot exceed 15 minutes')
+    .default(900),
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(604800, 'REFRESH_TOKEN_TTL_SECONDS cannot exceed 7 days')
+    .default(604800),
   JWT_ACCESS_SECRET: z
     .string()
     .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters long'),

@@ -17,6 +17,7 @@ describe('DELETE /products/:productId', () => {
     const response = await api()
       .delete(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .expect(204);
     expect(response.text).toBe('');
     expect(
@@ -48,6 +49,7 @@ describe('DELETE /products/:productId', () => {
     const response = await api()
       .delete(`/products/${product.id}`)
       .set('Authorization', admin())
+      .set('If-Match', '"product-v1"')
       .expect(409);
     expectError(response, 'PRODUCT_HAS_ORDER_HISTORY');
     expect(

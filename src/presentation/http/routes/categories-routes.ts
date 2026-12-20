@@ -1,5 +1,6 @@
 import type { Router } from './router';
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
+import type { UsersRepository } from '@/application/repositories/users-repository';
 import type { HttpRequestHandler } from '@/presentation/http/server/create-http-server';
 
 import { authenticate } from '@/presentation/http/middlewares/authenticate';
@@ -14,6 +15,7 @@ export type CategoriesRoutesDependencies = {
   updateCategoryController: Controller;
   deleteCategoryController: Controller;
   accessTokenProvider: AccessTokenProvider;
+  usersRepository: Pick<UsersRepository, 'findAuthorizationById'>;
 };
 
 export function registerCategoriesRoutes(
@@ -22,13 +24,14 @@ export function registerCategoriesRoutes(
 ): void {
   const {
     accessTokenProvider,
+    usersRepository,
     createCategoryController,
     listCategoriesController,
     updateCategoryController,
     deleteCategoryController,
   } = dependencies;
 
-  const requireAuthentication = authenticate(accessTokenProvider);
+  const requireAuthentication = authenticate(accessTokenProvider, usersRepository);
   const requireAdmin = authorizeRole(['ADMIN']);
 
   router.get(

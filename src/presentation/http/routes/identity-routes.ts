@@ -1,5 +1,6 @@
 import type { Router } from './router';
 import type { AccessTokenProvider } from '@/application/services/access-token-provider';
+import type { UsersRepository } from '@/application/repositories/users-repository';
 import type { HttpRequestHandler } from '@/presentation/http/server/create-http-server';
 
 import { requireCsrf } from '../middlewares/require-csrf';
@@ -17,6 +18,7 @@ export type IdentityRoutesDependencies = {
   changeUserRoleController: Controller;
   authenticateUserController: Controller;
   accessTokenProvider: AccessTokenProvider;
+  usersRepository: Pick<UsersRepository, 'findAuthorizationById'>;
   logoutCurrentSessionController: Controller;
   logoutAllOwnSessionsController: Controller;
   refreshAuthenticationController: Controller;
@@ -30,6 +32,7 @@ export function registerIdentityRoutes(
     allowedOrigins,
     listUsersController,
     accessTokenProvider,
+    usersRepository,
     registerUserController,
     getOwnProfileController,
     changeUserRoleController,
@@ -39,7 +42,7 @@ export function registerIdentityRoutes(
     refreshAuthenticationController,
   } = dependencies;
 
-  const requireAuthentication = authenticate(accessTokenProvider);
+  const requireAuthentication = authenticate(accessTokenProvider, usersRepository);
   const requireAdmin = authorizeRole(['ADMIN']);
 
   router.post('/auth/register', registerUserController.handler);

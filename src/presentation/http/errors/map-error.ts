@@ -10,7 +10,9 @@ import { ApplicationError } from '@/application/errors/application-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { AuthenticationError } from '@/application/errors/authentication-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
+
 import { RequestContextError } from '../request/request-context';
+import { ProductPreconditionRequiredError } from '../validation/catalog/product-if-match';
 
 export type MapErrorResult = {
   statusCode: number;
@@ -53,11 +55,18 @@ export function mapError(error: unknown): MapErrorResult {
 
   if (error instanceof ConflictError) {
     return {
-      statusCode: 409,
+      statusCode: error.code === 'PRODUCT_CONFLICT' ? 412 : 409,
       error: {
         code: error.code,
         message: error.message,
       },
+    };
+  }
+
+  if (error instanceof ProductPreconditionRequiredError) {
+    return {
+      statusCode: 428,
+      error: { code: 'PRECONDITION_REQUIRED', message: error.message },
     };
   }
 

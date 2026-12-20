@@ -1,6 +1,7 @@
 import type {
   ChangeRoleAndRevokeSessionsParams,
   ChangeRoleAndRevokeSessionsResult,
+  CreateInitialAdminResult,
   UsersRepository,
 } from '@/application/repositories/users-repository';
 import type { AuthSessionsRepository } from '@/application/repositories/auth-sessions-repository';
@@ -31,6 +32,16 @@ class InMemoryUsersRepository implements UsersRepository {
     this.users.push(cloneUser(data));
   }
 
+  async createInitialAdmin(data: User): Promise<CreateInitialAdminResult> {
+    if (this.users.some((user) => user.role === 'ADMIN')) {
+      return { status: 'admin-already-exists' };
+    }
+
+    this.users.push(cloneUser(data));
+
+    return { status: 'created' };
+  }
+
   async listUsers(): Promise<User[]> {
     return this.users.map(cloneUser);
   }
@@ -39,6 +50,11 @@ class InMemoryUsersRepository implements UsersRepository {
     const user = this.users.find((item) => item.id === userId);
 
     return user ? cloneUser(user) : null;
+  }
+
+  async findAuthorizationById(userId: string) {
+    const user = this.users.find((item) => item.id === userId);
+    return user ? { id: user.id, role: user.role } : null;
   }
 
   async findByEmail(email: string): Promise<User | null> {
