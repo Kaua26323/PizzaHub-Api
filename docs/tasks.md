@@ -1276,7 +1276,7 @@ Connect concrete dependencies, run acceptance checks, document the project, and 
 
 Replace local permanent product-image storage in production with private Amazon S3 storage while preserving Clean Architecture boundaries and local development/test workflows.
 
-- [ ] **T131** — Document S3 image storage architecture in ADR-007 and install `@aws-sdk/client-s3`
+- [x] **T131** — Document S3 image storage architecture in ADR-007 and install `@aws-sdk/client-s3`
   - **Depends on:** T005, T129
   - **Covers:** Architecture — Product Images; ADR-003; ADR-007
   - **Likely files:** `docs/decisions/ADR-007-s3-image-storage.md`, `package.json`, `package-lock.json`, `docs/tasks.md`
