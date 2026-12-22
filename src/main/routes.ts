@@ -40,6 +40,7 @@ import { registerProductRoutes } from '@/presentation/http/routes/product-routes
 import { registerOrderRoutes } from '@/presentation/http/routes/order-routes';
 import { makeDeleteProductController } from '@/main/dependencies/products/make-delete-product-controller';
 import { makeChangeProductStatusController } from '@/main/dependencies/products/make-change-product-status-controller';
+import { makeImageStorage } from './dependencies/storage/make-image-storage';
 
 const jsonBodyParserOptions = { maxBytes: 64 * 1024, allowEmpty: false };
 const productMultipartOptions = {
@@ -47,7 +48,10 @@ const productMultipartOptions = {
   maxFileSize: env.MAX_UPLOAD_SIZE,
   maxTotalBytes: env.MAX_UPLOAD_SIZE + 128 * 1024,
 };
-const getProductImageController = new GetProductImageController(env.UPLOAD_DIRECTORY);
+
+const imageStorage = makeImageStorage();
+
+const getProductImageController = new GetProductImageController(imageStorage);
 
 export function createApplicationRoutes(): Router {
   const route = new Router();
@@ -129,16 +133,13 @@ export function createApplicationRoutes(): Router {
     listProductsController: makeListProductsController(),
     createProductController: makeCreateProductController(
       productMultipartOptions,
-      env.UPLOAD_DIRECTORY,
+      imageStorage,
     ),
     updateProductController: makeUpdateProductController(
       productMultipartOptions,
-      env.UPLOAD_DIRECTORY,
+      imageStorage,
     ),
-    deleteProductController: makeDeleteProductController(
-      env.UPLOAD_TEMP_DIRECTORY,
-      env.UPLOAD_DIRECTORY,
-    ),
+    deleteProductController: makeDeleteProductController(imageStorage),
     changeProductStatusController:
       makeChangeProductStatusController(jsonBodyParserOptions),
   });

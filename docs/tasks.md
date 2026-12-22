@@ -1284,7 +1284,7 @@ Replace local permanent product-image storage in production with private Amazon 
     - ADR-007 documents the `ImageStorage` extension, private S3 bucket, IMDSv2 IAM Role authentication, `db_internal` network isolation, prefix-scoped `s3:ListBucket` (`products/*`), and compensation/post-commit cleanup rules.
     - `@aws-sdk/client-s3` is installed and existing typecheck, lint, build, and tests remain green.
 
-- [ ] **T132** — Extend `ImageStorage` with `get(key)`, decouple `GetProductImageController`, and centralize storage composition
+- [x] **T132** — Extend `ImageStorage` with `get(key)`, decouple `GetProductImageController`, and centralize storage composition
   - **Depends on:** T131
   - **Covers:** Architecture — Product Images; Architecture — Dependency Assembly; ADR-007
   - **Likely files:** `src/application/services/image-storage.ts`, `src/infrastructure/storage/local-image-storage.ts`, `src/presentation/http/controllers/catalog/get-product-image-controller.ts`, `src/main/dependencies/storage/make-image-storage.ts` (new), `src/main/dependencies/products/make-create-product-controller.ts`, `src/main/dependencies/products/make-update-product-controller.ts`, `src/main/dependencies/products/make-delete-product-controller.ts`, `src/main/routes.ts`, `tests/doubles/services/fake-image-storage.ts`, `tests/http/controllers/catalog/get-product-image-controller.test.ts`, `tests/integration/adapters/local-image-storage.test.ts`

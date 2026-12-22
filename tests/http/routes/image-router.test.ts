@@ -1,8 +1,5 @@
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 
 import request from 'supertest';
 import type { Response } from 'supertest';
@@ -13,6 +10,7 @@ import { Router } from '@/presentation/http/routes/router';
 import { registerImageRoutes } from '@/presentation/http/routes/image-router';
 import { AuthenticationError } from '@/application/errors/authentication-error';
 import { GetProductImageController } from '@/presentation/http/controllers/catalog/get-product-image-controller';
+import { FakeImageStorage } from '@tests/doubles/services/fake-image-storage';
 
 import type {
   AccessTokenClaims,
@@ -41,20 +39,17 @@ const staff: AccessTokenClaims = {
 };
 
 describe('registerImageRoutes', () => {
-  let directory: string;
   let server: Server;
   let imageKey: string;
   let imageBytes: Buffer;
   let accessTokenProvider: AccessTokenProvider;
 
-  beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'pizzahub-image-route-'));
-    const permanentDirectory = join(directory, 'products');
-    await mkdir(permanentDirectory);
+  beforeEach(() => {
+    const imageStorage = new FakeImageStorage();
 
     imageKey = `${randomUUID()}.webp`;
     imageBytes = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x00, 0xff]);
-    await writeFile(join(permanentDirectory, imageKey), imageBytes);
+    imageStorage.seed(imageKey, imageBytes, 'image/webp');
 
     accessTokenProvider = {
       issue: vi.fn(async () => 'unused-token'),
@@ -79,7 +74,7 @@ describe('registerImageRoutes', () => {
               : null,
         ),
       },
-      getProductImageController: new GetProductImageController(permanentDirectory),
+      getProductImageController: new GetProductImageController(imageStorage),
     });
 
     server = createApplicationServer(router);
@@ -91,8 +86,6 @@ describe('registerImageRoutes', () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
-
-    await rm(directory, { recursive: true, force: true });
   });
 
   it('should reject image requests without an access token', async () => {

@@ -94,6 +94,9 @@ function delayedFinalize(
   entered?: { release(): void },
 ): ImageStorage {
   return {
+    get(key) {
+      return storage.get(key);
+    },
     async finalize(image) {
       entered?.release();
       await until;

@@ -1,14 +1,13 @@
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { sendJson } from '../../responses/send-json';
-import type { HttpRequestHandler } from '../../server/create-http-server';
 import { getRequestContext } from '@/presentation/http/request/request-context';
 
+import type { ImageStorage } from '@/application/services/image-storage';
+import type { HttpRequestHandler } from '../../server/create-http-server';
+
 class GetProductImageController {
-  constructor(private readonly permanentDirectory: string) {}
+  constructor(private readonly imageStorage: ImageStorage) {}
 
   handler: HttpRequestHandler = async (request, response) => {
     const { params } = getRequestContext(request);
@@ -32,49 +31,39 @@ class GetProductImageController {
       return;
     }
 
-    const imagePath = join(this.permanentDirectory, imageKey);
+    const image = await this.imageStorage.get(imageKey);
 
-    let fileHandle;
-
-    try {
-      fileHandle = await open(imagePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-    } catch (error) {
-      if (this.isFileNotFound(error)) {
-        sendJson({
-          response,
-          statusCode: 404,
-          body: {
-            success: false,
-            data: null,
-            error: {
-              code: 'IMAGE_NOT_FOUND',
-              message: 'Product image not found.',
-            },
+    if (!image) {
+      sendJson({
+        response,
+        statusCode: 404,
+        body: {
+          success: false,
+          data: null,
+          error: {
+            code: 'IMAGE_NOT_FOUND',
+            message: 'Product image not found.',
           },
-        });
+        },
+      });
 
-        return;
+      return;
+    }
+    try {
+      response.statusCode = 200;
+      response.setHeader('Content-Type', image.contentType);
+
+      if (image.contentLength !== undefined) {
+        response.setHeader('Content-Length', image.contentLength);
+      }
+
+      await pipeline(image.stream, response);
+    } catch (error) {
+      if (!image.stream.destroyed) {
+        image.stream.destroy();
       }
 
       throw error;
-    }
-
-    try {
-      const imageInfo = await fileHandle.stat();
-
-      if (!imageInfo.isFile()) {
-        throw new Error('Image path is not a regular file.');
-      }
-
-      const contentType = this.getContentType(imageKey);
-
-      response.statusCode = 200;
-      response.setHeader('Content-Type', contentType);
-      response.setHeader('Content-Length', imageInfo.size);
-
-      await pipeline(fileHandle.createReadStream(), response);
-    } finally {
-      await fileHandle.close();
     }
   };
 
@@ -82,25 +71,6 @@ class GetProductImageController {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(
       key,
     );
-  }
-
-  private getContentType(key: string): string {
-    switch (extname(key).toLowerCase()) {
-      case '.jpg':
-      case '.jpeg':
-        return 'image/jpeg';
-      case '.png':
-        return 'image/png';
-      case '.webp':
-        return 'image/webp';
-
-      default:
-        throw new Error('Unsupported image format');
-    }
-  }
-
-  private isFileNotFound(error: unknown): boolean {
-    return error instanceof Error && 'code' in error && error.code === 'ENOENT';
   }
 }
 

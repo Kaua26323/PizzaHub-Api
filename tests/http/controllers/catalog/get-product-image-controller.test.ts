@@ -1,17 +1,16 @@
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { constants } from 'node:fs';
+import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 
 import request from 'supertest';
 import type { Response } from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ImageMimeTypeProps } from '@/domain/entities/product';
 import { Router } from '@/presentation/http/routes/router';
 import { createApplicationServer } from '@/main/server';
 import { GetProductImageController } from '@/presentation/http/controllers/catalog/get-product-image-controller';
+import { FakeImageStorage } from '@tests/doubles/services/fake-image-storage';
 
 // Supertest converts some image responses to a Buffer automatically, but an
 // explicit parser makes the binary assertion independent of Content-Type.
@@ -27,17 +26,14 @@ function binaryParser(
 }
 
 describe('GetProductImageController', () => {
-  let directory: string;
-  let permanentDirectory: string;
+  let imageStorage: FakeImageStorage;
   let server: Server;
 
-  beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), 'pizzahub-image-'));
-    permanentDirectory = join(directory, 'products');
-    await mkdir(permanentDirectory);
+  beforeEach(() => {
+    imageStorage = new FakeImageStorage();
 
     const router = new Router();
-    const controller = new GetProductImageController(permanentDirectory);
+    const controller = new GetProductImageController(imageStorage);
     router.get('/images/products/:imageKey', controller.handler);
     server = createApplicationServer(router);
   });
@@ -48,7 +44,6 @@ describe('GetProductImageController', () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
-    await rm(directory, { recursive: true, force: true });
   });
 
   it.each([
@@ -60,7 +55,7 @@ describe('GetProductImageController', () => {
     async (extension, mimeType) => {
       const imageKey = `${randomUUID()}.${extension}`;
       const imageBytes = Buffer.from([0, 1, 2, 3, 255, 254, 128, 4]);
-      await writeFile(join(permanentDirectory, imageKey), imageBytes);
+      imageStorage.seed(imageKey, imageBytes, mimeType);
 
       const response = await request(server)
         .get(`/images/products/${imageKey}`)
@@ -74,6 +69,24 @@ describe('GetProductImageController', () => {
     },
   );
 
+  it('should deliver an image when storage omits contentLength', async () => {
+    const imageKey = `${randomUUID()}.png`;
+    const imageBytes = Buffer.from([10, 20, 30, 40]);
+    imageStorage.seed(imageKey, imageBytes, 'image/png', {
+      includeContentLength: false,
+    });
+
+    const response = await request(server)
+      .get(`/images/products/${imageKey}`)
+      .buffer(true)
+      .parse(binaryParser)
+      .expect(200);
+
+    expect(response.headers['content-type']).toContain('image/png');
+    expect(response.headers['content-length']).toBeUndefined();
+    expect(response.body).toEqual(imageBytes);
+  });
+
   it.each([
     'pizza.webp',
     'not-a-uuid.jpg',
@@ -81,10 +94,13 @@ describe('GetProductImageController', () => {
     `${randomUUID()}.jpeg`,
     '00000000-0000-0000-0000-000000000000.png',
   ])('should reject an invalid image key: %s', async (imageKey) => {
+    const getSpy = vi.spyOn(imageStorage, 'get');
+
     const response = await request(server)
       .get(`/images/products/${imageKey}`)
       .expect(400);
 
+    expect(getSpy).not.toHaveBeenCalled();
     expect(response.body).toEqual({
       success: false,
       data: null,
@@ -112,9 +128,10 @@ describe('GetProductImageController', () => {
     });
   });
 
-  it('should reject a directory even when its name matches the image-key format', async () => {
+  it('should return 500 when storage retrieval fails unexpectedly', async () => {
     const imageKey = `${randomUUID()}.png`;
-    await mkdir(join(permanentDirectory, imageKey));
+
+    vi.spyOn(imageStorage, 'get').mockRejectedValueOnce(new Error('Storage unavailable'));
 
     const response = await request(server)
       .get(`/images/products/${imageKey}`)
@@ -123,23 +140,40 @@ describe('GetProductImageController', () => {
     expect(response.body.error.code).toBe('INTERNAL_ERROR');
   });
 
-  it.skipIf(process.platform !== 'linux')(
-    'should refuse a symbolic link pointing outside the image directory',
-    async () => {
-      // O_NOFOLLOW is used by the controller on Linux.
-      expect(constants.O_NOFOLLOW).toBeDefined();
-      const outsideFile = join(directory, 'outside.txt');
-      await writeFile(outsideFile, 'sensitive contents');
+  it('should destroy the image stream when preparing the response fails', async () => {
+    const imageKey = `${randomUUID()}.png`;
+    const stream = Readable.from([Buffer.from([1, 2, 3])]);
 
-      const imageKey = `${randomUUID()}.png`;
-      await symlink(outsideFile, join(permanentDirectory, imageKey));
+    vi.spyOn(imageStorage, 'get').mockResolvedValueOnce({
+      stream,
+      contentType: 'image/png\r\ninjected' as ImageMimeTypeProps,
+      contentLength: 3,
+    });
 
-      const response = await request(server)
-        .get(`/images/products/${imageKey}`)
-        .expect(500);
+    const response = await request(server)
+      .get(`/images/products/${imageKey}`)
+      .expect(500);
 
-      expect(response.text).not.toContain('sensitive contents');
-      expect(response.body.error.code).toBe('INTERNAL_ERROR');
-    },
-  );
+    expect(stream.destroyed).toBe(true);
+    expect(response.body.error.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('should destroy the image stream when streaming fails', async () => {
+    const imageKey = `${randomUUID()}.png`;
+    const stream = new Readable({
+      read() {
+        this.destroy(new Error('Stream read error'));
+      },
+    });
+
+    vi.spyOn(imageStorage, 'get').mockResolvedValueOnce({
+      stream,
+      contentType: 'image/png',
+      contentLength: 4,
+    });
+
+    await expect(request(server).get(`/images/products/${imageKey}`)).rejects.toThrow();
+
+    expect(stream.destroyed).toBe(true);
+  });
 });
