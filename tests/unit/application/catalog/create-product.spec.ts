@@ -11,22 +11,26 @@ import type { ProductData } from '@/application/use-cases/catalog/create-product
 import { CreateProductUseCase } from '@/application/use-cases/catalog/create-product';
 
 import { FakeClock } from '@tests/doubles/services/fake-clock';
+import { FakeLogger } from '@tests/doubles/services/fake-logger';
 import { FakeIdGenerator } from '@tests/doubles/services/fake-id-generator';
 import { FakeImageStorage } from '@tests/doubles/services/fake-image-storage';
 import { InMemoryProductsRepository } from '@tests/doubles/repositories/in-memory-products-repository';
 import { InMemoryCategoriesRepository } from '@tests/doubles/repositories/in-memory-categories-repository';
+import { ConflictError } from '@/application/errors/conflict-error';
 
 const currentDate = new Date('2026-01-01T00:00:00.000Z');
 
 function makeSut() {
   const clock = new FakeClock(currentDate);
   const imageStorage = new FakeImageStorage();
+  const logger = new FakeLogger();
   const idGenerator = new FakeIdGenerator(['product-id']);
   const productsRepository = new InMemoryProductsRepository();
   const categoriesRepository = new InMemoryCategoriesRepository();
 
   const sut = new CreateProductUseCase(
     clock,
+    logger,
     idGenerator,
     imageStorage,
     productsRepository,
@@ -36,6 +40,7 @@ function makeSut() {
   return {
     sut,
     clock,
+    logger,
     idGenerator,
     imageStorage,
     productsRepository,
@@ -216,5 +221,95 @@ describe('CreateProductUseCase', () => {
     expect(imageStorage.deletedKeys).toEqual(['stored/temporary-image.webp']);
     expect(imageStorage.storedImages).toHaveLength(0);
     expect(productsRepository.products).toHaveLength(0);
+  });
+
+  it('should preserve the original error and log when rollback cleanup fails after finalize', async () => {
+    const { sut, imageStorage, logger, productsRepository, categoriesRepository } =
+      makeSut();
+
+    const conflictError = new ConflictError(
+      'PRODUCT_CONFLICT',
+      'Product already exists.',
+    );
+
+    await categoriesRepository.create(makeCategory());
+
+    vi.spyOn(productsRepository, 'create').mockRejectedValueOnce(conflictError);
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable'));
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        product: makeProductData(),
+        image: makeImage(),
+      }),
+    ).rejects.toBe(conflictError);
+
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          operation: 'create_product',
+          phase: 'rollback',
+          imageKey: imageStorage.storedImages[0]?.key,
+          errorName: 'Error',
+          errorMessage: 'S3 unavailable',
+        },
+      },
+    ]);
+  });
+
+  it('should preserve the original error when rollback cleanup fails before finalize', async () => {
+    const { sut, imageStorage, logger } = makeSut();
+
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 timeout'));
+
+    const temporaryImage = makeImage();
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        product: makeProductData({ categoryId: 'no-existent-category' }),
+        image: temporaryImage,
+      }),
+    ).rejects.toBeInstanceOf(ResourceNotFoundError);
+
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          operation: 'create_product',
+          phase: 'rollback',
+          imageKey: temporaryImage.key,
+          errorName: 'Error',
+          errorMessage: 'S3 timeout',
+        },
+      },
+    ]);
+  });
+
+  it('should still preserve the original error if the logger throws during rollback', async () => {
+    const { sut, imageStorage, logger, productsRepository, categoriesRepository } =
+      makeSut();
+
+    await categoriesRepository.create(makeCategory());
+
+    const dbError = new Error('Database connection lost');
+
+    vi.spyOn(productsRepository, 'create').mockRejectedValueOnce(dbError);
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable'));
+    vi.spyOn(logger, 'error').mockImplementationOnce(() => {
+      throw new Error('Logger sink failed');
+    });
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        product: makeProductData(),
+        image: makeImage(),
+      }),
+    ).rejects.toBe(dbError);
   });
 });

@@ -1,3 +1,4 @@
+import type { Logger } from '@/application/services/logger';
 import type { ImageStorage } from '@/application/services/image-storage';
 import { UpdateProductUseCase } from '@/application/use-cases/catalog/update-product';
 
@@ -9,6 +10,7 @@ import { PostgresProductsRepository } from '@/infrastructure/database/postgres/r
 import { PostgresCategoriesRepository } from '@/infrastructure/database/postgres/repositories/postgres-categories-repository';
 
 export function makeUpdateProductController(
+  logger: Logger,
   options: ProductMultipartOptions,
   imageStorage: ImageStorage,
 ): UpdateProductController {
@@ -16,6 +18,7 @@ export function makeUpdateProductController(
   const categoriesRepository = new PostgresCategoriesRepository(pool);
 
   const updateProductUseCase = new UpdateProductUseCase(
+    logger,
     imageStorage,
     productsRepository,
     categoriesRepository,

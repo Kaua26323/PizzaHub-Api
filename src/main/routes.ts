@@ -1,3 +1,6 @@
+import { makeLogger } from '@/main/dependencies/logging/make-logger';
+import { makeImageStorage } from '@/main/dependencies/storage/make-image-storage';
+
 import { env } from '@/infrastructure/config/env';
 import { Router } from '@/presentation/http/routes/router';
 import { sendJson } from '@/presentation/http/responses/send-json';
@@ -40,7 +43,6 @@ import { registerProductRoutes } from '@/presentation/http/routes/product-routes
 import { registerOrderRoutes } from '@/presentation/http/routes/order-routes';
 import { makeDeleteProductController } from '@/main/dependencies/products/make-delete-product-controller';
 import { makeChangeProductStatusController } from '@/main/dependencies/products/make-change-product-status-controller';
-import { makeImageStorage } from './dependencies/storage/make-image-storage';
 
 const jsonBodyParserOptions = { maxBytes: 64 * 1024, allowEmpty: false };
 const productMultipartOptions = {
@@ -49,6 +51,7 @@ const productMultipartOptions = {
   maxTotalBytes: env.MAX_UPLOAD_SIZE + 128 * 1024,
 };
 
+const logger = makeLogger();
 const imageStorage = makeImageStorage();
 
 const getProductImageController = new GetProductImageController(imageStorage);
@@ -132,14 +135,16 @@ export function createApplicationRoutes(): Router {
     usersRepository,
     listProductsController: makeListProductsController(),
     createProductController: makeCreateProductController(
+      logger,
       productMultipartOptions,
       imageStorage,
     ),
     updateProductController: makeUpdateProductController(
+      logger,
       productMultipartOptions,
       imageStorage,
     ),
-    deleteProductController: makeDeleteProductController(imageStorage),
+    deleteProductController: makeDeleteProductController(logger, imageStorage),
     changeProductStatusController:
       makeChangeProductStatusController(jsonBodyParserOptions),
   });

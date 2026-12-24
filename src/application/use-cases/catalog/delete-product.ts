@@ -2,9 +2,11 @@ import { ConflictError } from '@/application/errors/conflict-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
 
+import type { Logger } from '@/application/services/logger';
 import type { ImageStorage } from '@/application/services/image-storage';
 import type { AuthenticatedActor } from '@/application/authenticated-actor';
 import type { ProductsRepository } from '@/application/repositories/products-repository';
+import { deleteImageBestEffort } from './delete-image-best-effort';
 
 export type DeleteProductDTO = {
   actor: AuthenticatedActor;
@@ -14,6 +16,7 @@ export type DeleteProductDTO = {
 
 class DeleteProductUseCase {
   constructor(
+    private readonly logger: Logger,
     private readonly imageStorage: ImageStorage,
     private readonly productsRepository: ProductsRepository,
   ) {}
@@ -54,7 +57,14 @@ class DeleteProductUseCase {
       throw new ConflictError('PRODUCT_CONFLICT', 'Product changed during deletion.');
     }
 
-    await this.imageStorage.delete(product.imageKey);
+    await deleteImageBestEffort({
+      imageStorage: this.imageStorage,
+      logger: this.logger,
+      imageKey: product.imageKey,
+      operation: 'delete_product',
+      phase: 'post_commit',
+      productId,
+    });
   }
 }
 

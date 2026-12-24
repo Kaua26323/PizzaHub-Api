@@ -11,19 +11,22 @@ import { ResourceNotFoundError } from '@/application/errors/resource-not-found-e
 
 import { DeleteProductUseCase } from '@/application/use-cases/catalog/delete-product';
 
+import { FakeLogger } from '@tests/doubles/services/fake-logger';
 import { FakeImageStorage } from '@tests/doubles/services/fake-image-storage';
 import { InMemoryProductsRepository } from '@tests/doubles/repositories/in-memory-products-repository';
 
 const currentDate = new Date('2026-01-01T00:00:00.000Z');
 
 function makeSut() {
+  const logger = new FakeLogger();
   const imageStorage = new FakeImageStorage();
   const productsRepository = new InMemoryProductsRepository();
 
-  const sut = new DeleteProductUseCase(imageStorage, productsRepository);
+  const sut = new DeleteProductUseCase(logger, imageStorage, productsRepository);
 
   return {
     sut,
+    logger,
     imageStorage,
     productsRepository,
   };
@@ -216,27 +219,39 @@ describe('DeleteProductUseCase', () => {
     );
   });
 
-  it('should surface image cleanup failures without restoring the deleted product', async () => {
-    const { sut, imageStorage, productsRepository } = makeSut();
+  it('should resolve and log when post-commit image deletion fails', async () => {
+    const { sut, imageStorage, logger, productsRepository } = makeSut();
 
     await productsRepository.create(makeProduct());
 
-    vi.spyOn(productsRepository, 'hasOrderHistory').mockResolvedValueOnce(false);
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable'));
 
-    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(
-      new Error('Image cleanup failed.'),
-    );
+    const productId = 'product-id';
 
-    const execution = sut.execute({
-      actor: makeActor(),
-      productId: 'product-id',
-      expectedVersion: 1,
-    });
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId,
+        expectedVersion: 1,
+      }),
+    ).resolves.toBeUndefined();
 
-    await expect(execution).rejects.toThrow('Image cleanup failed.');
+    const deletedProduct = await productsRepository.findById(productId);
 
-    const product = await productsRepository.findById('product-id');
-
-    expect(product).toBeNull();
+    expect(deletedProduct).toBeNull();
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          operation: 'delete_product',
+          phase: 'post_commit',
+          imageKey: 'product-image.webp',
+          productId: productId,
+          errorName: 'Error',
+          errorMessage: 'S3 unavailable',
+        },
+      },
+    ]);
   });
 });

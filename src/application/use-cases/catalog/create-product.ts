@@ -1,10 +1,12 @@
 import { Product } from '@/domain/entities/product';
+import { deleteImageBestEffort } from './delete-image-best-effort';
 
 import type { Clock } from '@/application/services/clock';
+import type { Logger } from '@/application/services/logger';
 import type { IdGenerator } from '@/application/services/id-generator';
 import type {
-  ImageStorage,
   StoredImage,
+  ImageStorage,
   TemporaryImage,
 } from '@/application/services/image-storage';
 
@@ -32,6 +34,7 @@ export type CreateProductDTO = {
 class CreateProductUseCase {
   constructor(
     private readonly clock: Clock,
+    private readonly logger: Logger,
     private readonly idGenerator: IdGenerator,
     private readonly imageStorage: ImageStorage,
 
@@ -89,7 +92,13 @@ class CreateProductUseCase {
 
       await this.productsRepository.create(productToPersist);
     } catch (error) {
-      await this.imageStorage.delete(storedImage?.key ?? image.key);
+      await deleteImageBestEffort({
+        imageStorage: this.imageStorage,
+        logger: this.logger,
+        imageKey: storedImage?.key ?? image.key,
+        operation: 'create_product',
+        phase: 'rollback',
+      });
 
       throw error;
     }

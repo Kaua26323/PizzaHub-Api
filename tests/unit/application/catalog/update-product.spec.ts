@@ -5,6 +5,8 @@ import type { ProductProps } from '@/domain/entities/product';
 import { Category } from '@/domain/entities/category';
 
 import type { AuthenticatedActor } from '@/application/authenticated-actor';
+
+import { ConflictError } from '@/application/errors/conflict-error';
 import { InvalidProductError } from '@/domain/errors/invalid-product-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
@@ -12,6 +14,7 @@ import { ResourceNotFoundError } from '@/application/errors/resource-not-found-e
 import type { TemporaryImage } from '@/application/services/image-storage';
 import { UpdateProductUseCase } from '@/application/use-cases/catalog/update-product';
 
+import { FakeLogger } from '@tests/doubles/services/fake-logger';
 import { FakeImageStorage } from '@tests/doubles/services/fake-image-storage';
 import { InMemoryProductsRepository } from '@tests/doubles/repositories/in-memory-products-repository';
 import { InMemoryCategoriesRepository } from '@tests/doubles/repositories/in-memory-categories-repository';
@@ -19,12 +22,14 @@ import { InMemoryCategoriesRepository } from '@tests/doubles/repositories/in-mem
 const currentDate = new Date('2026-01-01T00:00:00.000Z');
 
 function makeSut() {
+  const logger = new FakeLogger();
   const imageStorage = new FakeImageStorage();
 
   const productsRepository = new InMemoryProductsRepository();
   const categoriesRepository = new InMemoryCategoriesRepository();
 
   const sut = new UpdateProductUseCase(
+    logger,
     imageStorage,
     productsRepository,
     categoriesRepository,
@@ -32,6 +37,7 @@ function makeSut() {
 
   return {
     sut,
+    logger,
     imageStorage,
     productsRepository,
     categoriesRepository,
@@ -356,7 +362,7 @@ describe('UpdateProductUseCase', () => {
   });
 
   it('should not delete the new image when old-image cleanup fails after persistence succeeds', async () => {
-    const { sut, imageStorage, productsRepository } = makeSut();
+    const { sut, imageStorage, logger, productsRepository } = makeSut();
 
     await productsRepository.create(makeProduct());
 
@@ -364,15 +370,30 @@ describe('UpdateProductUseCase', () => {
       .spyOn(imageStorage, 'delete')
       .mockRejectedValueOnce(new Error('Old image cleanup failed.'));
 
-    const execution = sut.execute({
+    const productId = 'product-id';
+
+    await sut.execute({
       actor: makeActor(),
-      productId: 'product-id',
+      productId,
       expectedVersion: 1,
       changes: {},
       image: makeImage(),
     });
 
-    await expect(execution).rejects.toThrow('Old image cleanup failed.');
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          errorMessage: 'Old image cleanup failed.',
+          errorName: 'Error',
+          imageKey: 'old-image.webp',
+          operation: 'update_product',
+          phase: 'post_commit',
+          productId,
+        },
+      },
+    ]);
 
     expect(deleteSpy).toHaveBeenCalledTimes(1);
     expect(deleteSpy).toHaveBeenCalledWith('old-image.webp');
@@ -380,5 +401,110 @@ describe('UpdateProductUseCase', () => {
     const product = await productsRepository.findById('product-id');
 
     expect(product?.product.imageKey).toBe('stored/temporary-image.webp');
+  });
+
+  it('should preserve the original error and log when rollback cleanup fails after replacing image', async () => {
+    const { sut, imageStorage, logger, productsRepository } = makeSut();
+
+    await productsRepository.create(makeProduct());
+
+    const conflictError = new ConflictError(
+      'PRODUCT_CONFLICT',
+      'Duplicate product name.',
+    );
+
+    vi.spyOn(productsRepository, 'update').mockRejectedValueOnce(conflictError);
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable'));
+
+    const productId = 'product-id';
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId,
+        changes: {},
+        expectedVersion: 1,
+        image: makeImage(),
+      }),
+    ).rejects.toBe(conflictError);
+
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          operation: 'update_product',
+          phase: 'rollback',
+          imageKey: imageStorage.storedImages[0]?.key,
+          productId,
+          errorName: 'Error',
+          errorMessage: 'S3 unavailable',
+        },
+      },
+    ]);
+  });
+
+  it('should not call imageStorage.delete or log when update fails without a new image', async () => {
+    const { sut, imageStorage, logger, productsRepository } = makeSut();
+
+    await productsRepository.create(makeProduct());
+
+    const deleteSpy = vi.spyOn(imageStorage, 'delete');
+
+    vi.spyOn(productsRepository, 'update').mockRejectedValueOnce(
+      new ConflictError('PRODUCT_CONFLICT', 'Duplicate product name.'),
+    );
+
+    const productId = 'product-id';
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId,
+        changes: {},
+        expectedVersion: 1,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(logger.errors).toHaveLength(0);
+  });
+
+  it('should preserve the original error and log when rollback cleanup fails before finalize', async () => {
+    const { sut, imageStorage, logger, productsRepository } = makeSut();
+
+    await productsRepository.create(makeProduct());
+
+    const temporaryImage = makeImage();
+
+    vi.spyOn(imageStorage, 'delete').mockRejectedValueOnce(new Error('S3 timeout'));
+
+    const productId = 'product-id';
+
+    await expect(
+      sut.execute({
+        actor: makeActor(),
+        productId,
+        changes: { categoryId: 'missing-category-id' },
+        expectedVersion: 1,
+        image: temporaryImage,
+      }),
+    ).rejects.toBeInstanceOf(ResourceNotFoundError);
+
+    expect(imageStorage.finalizedImages).toHaveLength(0);
+    expect(logger.errors).toEqual([
+      {
+        level: 'error',
+        event: 'PRODUCT_IMAGE_CLEANUP_FAILED',
+        context: {
+          operation: 'update_product',
+          phase: 'rollback',
+          imageKey: temporaryImage.key,
+          productId,
+          errorName: 'Error',
+          errorMessage: 'S3 timeout',
+        },
+      },
+    ]);
   });
 });

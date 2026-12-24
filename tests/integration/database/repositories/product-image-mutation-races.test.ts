@@ -1,18 +1,22 @@
-import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ImageStorage, TemporaryImage } from '@/application/services/image-storage';
 
 import { Product } from '@/domain/entities/product';
 import { UpdateProductUseCase } from '@/application/use-cases/catalog/update-product';
 import { DeleteProductUseCase } from '@/application/use-cases/catalog/delete-product';
 import { ChangeProductStatusUseCase } from '@/application/use-cases/catalog/change-product-status';
-import type { ImageStorage, TemporaryImage } from '@/application/services/image-storage';
+
+import { LocalImageStorage } from '@/infrastructure/storage/local-image-storage';
 import { PostgresProductsRepository } from '@/infrastructure/database/postgres/repositories/postgres-products-repository';
 import { PostgresCategoriesRepository } from '@/infrastructure/database/postgres/repositories/postgres-categories-repository';
-import { LocalImageStorage } from '@/infrastructure/storage/local-image-storage';
+
 import { testPool } from '@tests/setup/postgres';
+import { FakeLogger } from '@tests/doubles/services/fake-logger';
 
 const actor = { id: randomUUID(), role: 'ADMIN' as const };
 
@@ -46,6 +50,7 @@ afterAll(async () => {
 });
 
 async function setupProduct() {
+  const logger = new FakeLogger();
   const repository = new PostgresProductsRepository(testPool);
   const categories = new PostgresCategoriesRepository(testPool);
   const storage = new LocalImageStorage({ temporaryDirectory, permanentDirectory });
@@ -72,7 +77,7 @@ async function setupProduct() {
     }),
   );
   await writeFile(join(permanentDirectory, oldKey), 'old');
-  return { repository, categories, storage, productId, oldKey };
+  return { logger, repository, categories, storage, productId, oldKey };
 }
 
 async function temporaryImage(): Promise<TemporaryImage> {
@@ -110,7 +115,8 @@ function delayedFinalize(
 
 describe('product image mutation races', () => {
   it('rejects a stale second replacement and removes only its new image', async () => {
-    const { repository, categories, storage, productId, oldKey } = await setupProduct();
+    const { logger, repository, categories, storage, productId, oldKey } =
+      await setupProduct();
     const bothRead = gate();
     const secondFinalize = gate();
     const seenKeys: string[] = [];
@@ -125,8 +131,9 @@ describe('product image mutation races', () => {
       return product;
     });
 
-    const first = new UpdateProductUseCase(storage, repository, categories);
+    const first = new UpdateProductUseCase(logger, storage, repository, categories);
     const second = new UpdateProductUseCase(
+      logger,
       delayedFinalize(storage, secondFinalize.promise),
       repository,
       categories,
@@ -160,7 +167,7 @@ describe('product image mutation races', () => {
   });
 
   it('rejects a replacement after deletion and removes its finalized image', async () => {
-    const { repository, categories, storage, productId } = await setupProduct();
+    const { logger, repository, categories, storage, productId } = await setupProduct();
     const read = gate();
     const continueFinalize = gate();
     const originalFind = repository.findById.bind(repository);
@@ -170,11 +177,12 @@ describe('product image mutation races', () => {
       return product;
     });
     const update = new UpdateProductUseCase(
+      logger,
       delayedFinalize(storage, continueFinalize.promise),
       repository,
       categories,
     );
-    const deletion = new DeleteProductUseCase(storage, repository);
+    const deletion = new DeleteProductUseCase(logger, storage, repository);
     const image = await temporaryImage();
     const updateRun = update.execute({
       actor,
@@ -194,7 +202,7 @@ describe('product image mutation races', () => {
   });
 
   it('rejects a stale deletion after replacement and preserves the referenced image', async () => {
-    const { repository, categories, storage, productId } = await setupProduct();
+    const { logger, repository, categories, storage, productId } = await setupProduct();
     const historyRead = gate();
     const continueDeletion = gate();
     const originalHistory = repository.hasOrderHistory.bind(repository);
@@ -204,8 +212,8 @@ describe('product image mutation races', () => {
       await continueDeletion.promise;
       return result;
     });
-    const deletion = new DeleteProductUseCase(storage, repository);
-    const update = new UpdateProductUseCase(storage, repository, categories);
+    const deletion = new DeleteProductUseCase(logger, storage, repository);
+    const update = new UpdateProductUseCase(logger, storage, repository, categories);
     const deleteRun = deletion.execute({ actor, productId, expectedVersion: 1 });
     await historyRead.promise;
     const image = await temporaryImage();
@@ -224,11 +232,13 @@ describe('product image mutation races', () => {
     const finalization = gate();
     const enteredFinalization = gate();
     const firstUpdate = new UpdateProductUseCase(
+      first.logger,
       delayedFinalize(first.storage, finalization.promise, enteredFinalization),
       first.repository,
       first.categories,
     );
     const secondUpdate = new UpdateProductUseCase(
+      second.logger,
       second.storage,
       second.repository,
       second.categories,
@@ -264,7 +274,7 @@ describe('product image mutation races', () => {
   });
 
   it('does not restore a stale image through a concurrent status change', async () => {
-    const { repository, categories, storage, productId } = await setupProduct();
+    const { logger, repository, categories, storage, productId } = await setupProduct();
     const statusReady = gate();
     const continueStatus = gate();
     const originalUpdate = repository.update.bind(repository);
@@ -276,7 +286,7 @@ describe('product image mutation races', () => {
       },
     );
     const changeStatus = new ChangeProductStatusUseCase(repository);
-    const replace = new UpdateProductUseCase(storage, repository, categories);
+    const replace = new UpdateProductUseCase(logger, storage, repository, categories);
     const statusRun = changeStatus.execute({
       actor,
       productId,

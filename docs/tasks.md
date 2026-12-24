@@ -1294,7 +1294,7 @@ Replace local permanent product-image storage in production with private Amazon 
     - One shared `ImageStorage` instance is composed in `src/main/` and injected into product factories and image delivery.
     - All existing unit, HTTP, and integration tests pass without regressions.
 
-- [ ] **T133** — Harden image compensation and post-commit cleanup in product use cases
+- [x] **T133** — Harden image compensation and post-commit cleanup in product use cases
   - **Depends on:** T132
   - **Covers:** Architecture — Product Images; ADR-007
   - **Likely files:** `src/application/use-cases/catalog/create-product.ts`, `src/application/use-cases/catalog/update-product.ts`, `src/application/use-cases/catalog/delete-product.ts`, `tests/unit/application/catalog/`, `tests/integration/http/catalog/uploads/image-compensation.test.ts`

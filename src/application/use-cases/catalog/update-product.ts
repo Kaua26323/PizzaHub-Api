@@ -1,13 +1,16 @@
+import { deleteImageBestEffort } from './delete-image-best-effort';
+
 import { ConflictError } from '@/application/errors/conflict-error';
 import { AuthorizationError } from '@/application/errors/authorization-error';
 import { ResourceNotFoundError } from '@/application/errors/resource-not-found-error';
 
+import type { Logger } from '@/application/services/logger';
 import type { AuthenticatedActor } from '@/application/authenticated-actor';
 import type { ProductsRepository } from '@/application/repositories/products-repository';
 import type { CategoriesRepository } from '@/application/repositories/categories-repository';
 import type {
-  ImageStorage,
   StoredImage,
+  ImageStorage,
   TemporaryImage,
 } from '@/application/services/image-storage';
 
@@ -26,6 +29,7 @@ export type UpdateProductDTO = {
 
 class UpdateProductUseCase {
   constructor(
+    private readonly logger: Logger,
     private readonly imageStorage: ImageStorage,
 
     private readonly productsRepository: ProductsRepository,
@@ -107,14 +111,28 @@ class UpdateProductUseCase {
       }
     } catch (error) {
       if (image) {
-        await this.imageStorage.delete(storedImage?.key ?? image.key);
+        await deleteImageBestEffort({
+          imageStorage: this.imageStorage,
+          logger: this.logger,
+          imageKey: storedImage?.key ?? image.key,
+          operation: 'update_product',
+          phase: 'rollback',
+          productId,
+        });
       }
 
       throw error;
     }
 
     if (storedImage && oldImageKey) {
-      await this.imageStorage.delete(oldImageKey);
+      await deleteImageBestEffort({
+        imageStorage: this.imageStorage,
+        logger: this.logger,
+        imageKey: oldImageKey,
+        operation: 'update_product',
+        phase: 'post_commit',
+        productId,
+      });
     }
   }
 }
