@@ -1312,7 +1312,7 @@ Replace local permanent product-image storage in production with private Amazon 
     - `AWS_REGION`, `S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX` (default `products/`, normalized with trailing `/`) are validated and required when `IMAGE_STORAGE_PROVIDER=s3`.
     - `local` mode continues booting without AWS environment variables.
 
-- [ ] **T135** — Implement `S3ImageStorage` adapter and unit tests
+- [x] **T135** — Implement `S3ImageStorage` adapter and unit tests
   - **Depends on:** T132, T134
   - **Covers:** Architecture — Product Images; ADR-007
   - **Likely files:** `src/infrastructure/storage/s3-image-storage.ts` (new), `tests/unit/infrastructure/storage/s3-image-storage.spec.ts` (new)
