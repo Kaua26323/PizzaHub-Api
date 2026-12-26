@@ -1303,7 +1303,7 @@ Replace local permanent product-image storage in production with private Amazon 
     - Post-commit deletion of replaced or deleted product images is best-effort with structured error logging so committed PostgreSQL changes do not return `500`.
     - Unit and integration tests cover storage cleanup failures during rollback and post-commit paths.
 
-- [ ] **T134** — Add S3 storage environment configuration and validation
+- [x] **T134** — Add S3 storage environment configuration and validation
   - **Depends on:** T131
   - **Covers:** Architecture — Validation and Configuration; ADR-007
   - **Likely files:** `src/infrastructure/config/env-schema.ts`, `.env.example`, `tests/unit/config/environment.spec.ts`
