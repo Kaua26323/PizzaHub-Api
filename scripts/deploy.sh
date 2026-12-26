@@ -420,7 +420,7 @@ resolve_database_identity() {
     || fail "Multiple database containers were found."
 
   EXPECTED_DATABASE_IP="$(docker inspect \
-    --format "{{with index .NetworkSettings.Networks \"${PROJECT_NAME}_default\"}}{{.IPAddress}}{{end}}" \
+    --format "{{with index .NetworkSettings.Networks \"${PROJECT_NAME}_db_internal\"}}{{.IPAddress}}{{end}}" \
     "$container_id")"
 
   [[ -n "$EXPECTED_DATABASE_IP" ]] \

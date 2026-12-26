@@ -4,7 +4,8 @@ This guide describes the implemented single-host Docker Compose deployment.
 It is intended for local validation and the initial private EC2 deployment.
 Public production exposure is not yet ready.
 
-- Architecture decision: [ADR-006](../decisions/ADR-006-production-deployment-infrastructure.md).
+- Architecture decisions: [ADR-006](../decisions/ADR-006-production-deployment-infrastructure.md),
+  [ADR-007](../decisions/ADR-007-s3-image-storage.md).
 - Security requirements: [Deployment security](../security/deployment-security.md).
 - Current finding dispositions: [Findings](../security/findings.md).
 - Test evidence: [Deployment validation](../testing/deployment-validation.md).
@@ -32,14 +33,21 @@ release: NOT READY.**
 
 The production Dockerfile uses Node.js 24, separate build and runtime
 dependencies, compiled output, and a non-root `node` user. The API binds to
-host `127.0.0.1:3000`, with PostgreSQL accessible only on the private Compose
-network (no published database port). PostgreSQL data and local uploads are
-stored in the `postgres_prod_data` and `product_images_prod` named volumes.
-Both upload directories must remain inside the shared uploads mount.
+host `127.0.0.1:3000`. PostgreSQL and the one-shot `tools` services run
+exclusively on the internal Compose network (`db_internal`, `internal: true`),
+with no published database port and no access to IMDSv2 or external networks.
+Only `api` connects to both `db_internal` and `api_egress` so it can reach
+PostgreSQL and Amazon S3.
+
+PostgreSQL data is stored in `postgres_prod_data`. Permanent product images can
+use local storage (`IMAGE_STORAGE_PROVIDER=local`, default) or private Amazon
+S3 (`IMAGE_STORAGE_PROVIDER=s3`, authenticated on EC2 via IAM Role / IMDSv2).
+The `product_images_prod` volume remains mounted at `/app/uploads` so Busboy
+can stage multipart uploads in `UPLOAD_TEMP_DIRECTORY` in both modes.
 
 The API restart policy is intentional: controlled host startup is pending.
-Nginx, HTTPS, S3, ingress rate limits, backups/restoration, and monitoring are
-not supplied by this Compose file.
+Nginx, HTTPS, ingress rate limits, backups/restoration, and monitoring are not
+supplied by this Compose file.
 
 ## 2. Prerequisites
 
@@ -113,10 +121,21 @@ JWT_ACCESS_SECRET=REPLACE_WITH_UNIQUE_RANDOM_SECRET
 ACCESS_TOKEN_TTL_SECONDS=900
 REFRESH_TOKEN_TTL_SECONDS=604800
 
+IMAGE_STORAGE_PROVIDER=s3
+AWS_REGION=us-east-2
+S3_BUCKET_NAME=pizzahub-api-images-bucket
+S3_OBJECT_PREFIX=products/
 UPLOAD_DIRECTORY=uploads/products
 UPLOAD_TEMP_DIRECTORY=uploads/tmp/products
 MAX_UPLOAD_SIZE=5242880
 ```
+
+For local deployment validation without AWS/S3, set
+`IMAGE_STORAGE_PROVIDER=local` and omit (or leave blank) `AWS_REGION`,
+`S3_BUCKET_NAME`, and `S3_OBJECT_PREFIX`. When `IMAGE_STORAGE_PROVIDER=s3` is
+used on EC2, do not store static AWS credentials (`AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`) in `.env.production`: the API authenticates using the
+attached EC2 IAM Role via IMDSv2 (`hop limit = 2` for Docker containers).
 
 `WEB_ORIGIN` above is an example for local browser development only. Replace it
 with the actual allowed frontend origin for the target environment; use HTTPS
@@ -219,6 +238,37 @@ package script name against the current `package.json` before use.
 For private remote validation, prefer an SSH tunnel to the loopback API
 rather than publishing port 3000.
 
+### Production S3 smoke checks (EC2)
+
+When deploying with `IMAGE_STORAGE_PROVIDER=s3` on EC2, verify all five object
+storage paths end-to-end against the real private S3 bucket after `/ready`
+passes (authenticate first via `POST /auth/login` as an `ADMIN` to obtain
+`ACCESS_TOKEN` and create or pick an existing `CATEGORY_ID`):
+
+1. **Upload (`POST /products`)**: create a product with a valid PNG/JPG/WEBP
+   image. Confirm HTTP `201`, fetch `GET /products` to inspect the stored
+   `imageKey` and `etag`, verify the object exists at
+   `s3://<S3_BUCKET_NAME>/<S3_OBJECT_PREFIX><imageKey>`, and verify
+   `uploads/tmp/products` inside the container has no leftover temporary file.
+2. **Authenticated retrieval (`GET /images/products/:imageKey`)**: request the
+   uploaded image with `Authorization: Bearer <ACCESS_TOKEN>`. Confirm HTTP
+   `200`, matching `Content-Type` / `Content-Length`, and identical image bytes.
+3. **Replacement (`PATCH /products/:productId`)**: send a new image with
+   `If-Match: "<etag>"`. Confirm HTTP `204`, fetch `GET /products` to get the
+   new `imageKey` and updated `etag`, verify the new object exists in S3, and
+   verify the previous object was deleted from S3.
+4. **Deletion (`DELETE /products/:productId`)**: delete the test product with
+   `If-Match: "<updated-etag>"`. Confirm HTTP `204`, confirm the product is
+   gone from `GET /products`, and verify the object was deleted from S3.
+5. **Missing key (`GET /images/products/00000000-0000-4000-8000-000000000000.png`)**:
+   request a valid-format UUID key that does not exist in S3 with
+   `Authorization: Bearer <ACCESS_TOKEN>`. Confirm HTTP `404` with
+   `error.code === "IMAGE_NOT_FOUND"` (confirming `NoSuchKey` rather than
+   `500` / `AccessDenied`).
+
+Also check container logs (`"${COMPOSE[@]}" logs --tail=100 api`) to verify no
+unexpected `PRODUCT_IMAGE_CLEANUP_FAILED` or AWS credential errors occurred.
+
 ## 6. Before private EC2 deployment
 
 Final committed-content traceability is recorded in the
@@ -234,8 +284,8 @@ Follow the [deployment security checklist](../security/deployment-security.md)
 and [findings register](../security/findings.md). At minimum, finish pending
 EC2 database identity and credential-scope verification, secure startup
 orchestration, EC2 network controls, Nginx/TLS, separate login and registration
-rate limits with trusted client IP handling, private S3 integration, backups
-with a verified restore, monitoring, browser HTTPS acceptance and EC2 runtime
-validation.
+rate limits with trusted client IP handling, EC2 S3 smoke validation and
+bucket backup/lifecycle policies, database backups with a verified restore,
+monitoring, browser HTTPS acceptance and EC2 runtime validation.
 
 Do not infer public production readiness from a successful local deployment.

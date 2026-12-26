@@ -176,9 +176,84 @@ nor implements automated restoration. Do not publish production data until
 a backup procedure, protected backup storage and a successful restore test
 have been established.
 
-Product images currently reside in the local uploads volume. S3 integration
-and reconciliation of interrupted image operations remain pending. Preserve
-database and image consistency when planning backup or recovery.
+Permanent product images are stored in private Amazon S3 when
+`IMAGE_STORAGE_PROVIDER=s3` ([ADR-007](../decisions/ADR-007-s3-image-storage.md)),
+while `product_images_prod` remains mounted at `/app/uploads` for Busboy
+temporary upload staging (`UPLOAD_TEMP_DIRECTORY`). Preserve database and image
+consistency when planning backup or recovery.
+
+### Migrating existing local images to Amazon S3
+
+Before switching an existing host from `IMAGE_STORAGE_PROVIDER=local` to
+`IMAGE_STORAGE_PROVIDER=s3`, account for or migrate every image in
+`product_images_prod`:
+
+1. **Freeze writes during the maintenance window** by stopping the API:
+
+   ```bash
+   "${COMPOSE[@]}" stop api
+   ```
+
+2. **Inventory PostgreSQL references and local files**:
+
+   ```bash
+   # Check which image keys are referenced in PostgreSQL
+   "${COMPOSE[@]}" exec -T database \
+     psql -U pizzahub_admin -d pizzahub-api \
+     -c 'SELECT id, image_key, image_mime_type FROM products ORDER BY created_at;'
+
+   # Inspect existing files in product_images_prod
+   docker run --rm \
+     -v pizzahub-production_product_images_prod:/uploads:ro \
+     alpine ls -la /uploads/products
+   ```
+
+3. **Migrate existing files (if any exist)**:
+   - If both PostgreSQL and `/uploads/products` are empty (fresh deployment),
+     record that no local image migration was required and continue to step 4.
+   - If local images exist and are referenced in PostgreSQL, copy them from the
+     volume into `s3://<S3_BUCKET_NAME>/<S3_OBJECT_PREFIX>` preserving exact
+     `<uuid>.<ext>` filenames and `Content-Type` headers (using the EC2 IAM
+     Role via AWS CLI, without static credentials), then verify every
+     `image_key` returned by PostgreSQL exists in S3 under the configured
+     prefix.
+4. **Enable S3 in `.env.production` and deploy**:
+   - Set `IMAGE_STORAGE_PROVIDER=s3`, `AWS_REGION`, `S3_BUCKET_NAME`, and
+     `S3_OBJECT_PREFIX=products/` in `.env.production`. Keep
+     `UPLOAD_TEMP_DIRECTORY=uploads/tmp/products`.
+   - Run `bash scripts/deploy.sh`.
+5. **Run the production S3 smoke tests** documented in
+   [Production Deployment §5](README.md#production-s3-smoke-checks-ec2)
+   (upload, authenticated `GET`, replacement `PATCH`, `DELETE`, and missing-key
+   `404`).
+6. **Keep local files until verified**: do not remove old files in
+   `product_images_prod` until the S3 smoke tests succeed. If cutover fails
+   before new S3-backed products are created, reverting
+   `IMAGE_STORAGE_PROVIDER=local` and re-running `bash scripts/deploy.sh`
+   restores local delivery.
+
+### S3 operational diagnostics and orphan cleanup
+
+- **Failed rollback or post-commit cleanup**: product use cases log structured
+  JSON errors to `stderr` with `event: "PRODUCT_IMAGE_CLEANUP_FAILED"` and the
+  affected `imageKey`, `operation`, `phase` (`rollback` or `post_commit`), and
+  `productId` (when applicable) without masking domain errors or failing
+  already-committed PostgreSQL updates/deletes. Inspect recent entries with:
+
+  ```bash
+  "${COMPOSE[@]}" logs --tail=200 api | grep PRODUCT_IMAGE_CLEANUP_FAILED
+  ```
+
+  Reconcile confirmed orphaned keys manually in S3 only after verifying they
+  are no longer referenced in `products.image_key`.
+
+- **`GET /images/products/:imageKey` returning `500` instead of `404`**:
+  missing objects under `products/*` return `NoSuchKey` (`404 IMAGE_NOT_FOUND`).
+  A `500 INTERNAL_ERROR` indicates an infrastructure or IAM problem — check
+  that the EC2 instance has `PizzaHubEC2Role` attached, IMDSv2 hop limit is
+  `2`, the IAM policy grants `s3:ListBucket` scoped to `products/*` plus
+  `s3:GetObject`/`s3:PutObject`/`s3:DeleteObject` on `products/*`, and the
+  `api` container is attached to `api_egress`.
 
 For an incident, restrict ingress as appropriate, record the affected host,
 project, timestamps, deployed revision, sanitized errors and observed HTTP
@@ -188,8 +263,9 @@ problems before resuming public traffic.
 
 ## 8. Operational scope
 
-This runbook describes the current local deployment implementation, not a
-validated AWS recovery or disaster-recovery plan. Nginx/TLS operations,
-systemd startup, credential rotation, backup/restore and S3 operations need
-implementation-specific procedures and validation before public production.
-Keep their current status in the linked security and testing documents.
+This runbook describes the current single-host Docker Compose deployment and
+S3 cutover/diagnostic procedures, not a full AWS disaster-recovery plan.
+Nginx/TLS operations, systemd startup, credential rotation, automated
+database/S3 backups with restore tests, and EC2 runtime smoke validation need
+completion before public production. Keep their current status in the linked
+security and testing documents.

@@ -171,7 +171,15 @@ def expected(service, configured):
     # Support the proposed optional configurable pool without requiring it yet.
     if 'DATABASE_POOL_MAX' in configured:
         keys.append('DATABASE_POOL_MAX')
-    return {'NODE_ENV': 'production', 'DATABASE_URL': values['RUNTIME_DATABASE_URL'], **{key: values[key] for key in keys}}
+    return {
+        'NODE_ENV': 'production',
+        'DATABASE_URL': values['RUNTIME_DATABASE_URL'],
+        'IMAGE_STORAGE_PROVIDER': values.get('IMAGE_STORAGE_PROVIDER', 'local'),
+        'AWS_REGION': values.get('AWS_REGION', ''),
+        'S3_BUCKET_NAME': values.get('S3_BUCKET_NAME', ''),
+        'S3_OBJECT_PREFIX': values.get('S3_OBJECT_PREFIX', ''),
+        **{key: values[key] for key in keys},
+    }
 
 def env_map(items):
     result = {}
@@ -203,12 +211,23 @@ def main():
         check(set(cfg['volumes']) == {'postgres_prod_data', 'product_images_prod'})
         for name, volume in cfg['volumes'].items():
             check(volume['name'] == f'{project}_{name}' and not volume.get('external') and not volume.get('driver_opts'))
-        check(set(cfg['networks']) == {'default'})
-        network = cfg['networks']['default']
-        check(network['name'] == f'{project}_default' and not network.get('external'))
+        check(set(cfg['networks']) == {'db_internal', 'api_egress'})
+        db_internal = cfg['networks']['db_internal']
+        api_egress = cfg['networks']['api_egress']
+        check(
+            db_internal['name'] == f'{project}_db_internal'
+            and not db_internal.get('external')
+            and db_internal.get('internal') is True
+        )
+        check(
+            api_egress['name'] == f'{project}_api_egress'
+            and not api_egress.get('external')
+            and not api_egress.get('internal')
+        )
         for name, service in services.items():
             check(not any(service.get(k) for k in ('privileged', 'network_mode', 'pid', 'ipc', 'devices', 'env_file', 'container_name', 'volumes_from', 'secrets', 'configs', 'cap_add')))
-            check(set(service.get('networks', {})) == {'default'})
+            expected_networks = {'db_internal', 'api_egress'} if name == 'api' else {'db_internal'}
+            check(set(service.get('networks', {})) == expected_networks)
             check(service['image'] == ('postgres:17-alpine' if name in ('database', 'db-admin') else f'{project}-api:local'))
             mounts = {v['target']: v for v in service.get('volumes', [])}
             if name == 'database':
@@ -241,7 +260,18 @@ def main():
         # values embedded inside unrelated variables. NODE_ENV is harmless.
         for key, value in inherited.items():
             check(not any(secret in value.encode() for secret in canaries))
-            check(key not in {'DATABASE_URL', 'MIGRATOR_DATABASE_URL', 'RUNTIME_DATABASE_URL', 'POSTGRES_PASSWORD'} and not key.startswith(('DB_', 'JWT_')))
+            check(
+                key not in {
+                    'DATABASE_URL',
+                    'MIGRATOR_DATABASE_URL',
+                    'RUNTIME_DATABASE_URL',
+                    'POSTGRES_PASSWORD',
+                    'AWS_ACCESS_KEY_ID',
+                    'AWS_SECRET_ACCESS_KEY',
+                    'AWS_SESSION_TOKEN',
+                }
+                and not key.startswith(('DB_', 'JWT_'))
+            )
         check(actual == (inherited | explicit))
         for key, value in actual.items():
             if any(secret in value.encode() for secret in canaries):
@@ -381,7 +411,7 @@ print(body.split(end, 1)[0])
 PY
 )" || abort 'Cannot extract current role verifier.'
 DB_ID="$(single_container database)" || abort 'Database container unavailable.'
-DB_IP="$(docker inspect --format "{{with index .NetworkSettings.Networks \"${PROJECT}_default\"}}{{.IPAddress}}{{end}}" "$DB_ID")"
+DB_IP="$(docker inspect --format "{{with index .NetworkSettings.Networks \"${PROJECT}_db_internal\"}}{{.IPAddress}}{{end}}" "$DB_ID")"
 [[ "$DB_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "$DB_IP" != 127.* ]] || abort 'Unexpected database address.'
 
 runtime_verifier() {
