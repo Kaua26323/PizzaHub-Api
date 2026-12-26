@@ -1322,7 +1322,7 @@ Replace local permanent product-image storage in production with private Amazon 
     - `delete(key)` removes local temporary files without calling S3 unnecessarily and calls `DeleteObject` for permanent keys.
     - Key validation prevents path traversal and encapsulates the S3 prefix inside the adapter.
 
-- [ ] **T136** — Wire `S3ImageStorage` in composition root and update production Docker Compose
+- [x] **T136** — Wire `S3ImageStorage` in composition root and update production Docker Compose
   - **Depends on:** T133, T134, T135
   - **Covers:** Architecture — Dependency Assembly; ADR-006; ADR-007
   - **Likely files:** `src/main/dependencies/storage/make-image-storage.ts`, `compose.prod.yaml`
